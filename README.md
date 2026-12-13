@@ -1,4 +1,4 @@
-# EcoTrack (`carbon_app`)
+# EcoTrack
 
 A Flutter app that estimates your carbon footprint with a short quiz, then helps you lower it.
 
@@ -11,6 +11,14 @@ A Flutter app that estimates your carbon footprint with a short quiz, then helps
 
 **Platform: Android only.** There is no Firebase setup for web or iOS, and the
 Firebase Auth plugin does not support Linux desktop.
+
+## Download
+
+The [latest release](https://github.com/Kylekad26/ecotrack/releases/latest) has an
+Android APK. It is signed with a debug key, so it is for testing only, and it is
+built without a Gemini key, so the chat assistant and daily log scoring are off.
+Uninstall any copy signed by a different computer first (this erases its data on
+the phone). To build it yourself, follow the quick start.
 
 ## Quick start
 
@@ -29,10 +37,10 @@ packages, so it needs a network connection and several GB of disk space.
 ### 2. Get the code
 
 ```bash
-git clone https://github.com/Kylekad26/carbon_app.git
+git clone https://github.com/Kylekad26/ecotrack.git
 ```
 ```bash
-cd carbon_app
+cd ecotrack
 ```
 ```bash
 flutter pub get

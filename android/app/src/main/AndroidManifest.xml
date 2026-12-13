@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
 
     <application
-        android:label="carbon_app"
+        android:label="EcoTrack"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
 
