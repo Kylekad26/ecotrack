@@ -1,0 +1,7 @@
+name = "ecotrack-gemini"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# The "project_id" value in android/app/google-services.json.
+FIREBASE_PROJECT_ID = "your-firebase-project-id"

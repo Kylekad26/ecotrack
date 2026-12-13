@@ -8,13 +8,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class Place {
   final String country;
+  final String state;
   final String city;
-  const Place(this.country, this.city);
+  const Place(this.country, {this.state = '', this.city = ''});
 
   bool get inIndia => country.trim().toLowerCase() == 'india';
 
+  bool get complete => state.isNotEmpty && city.isNotEmpty;
+
   @override
-  String toString() => city.isEmpty ? country : '$city, $country';
+  String toString() =>
+      [city, state, country].where((part) => part.isNotEmpty).join(', ');
 }
 
 final ValueNotifier<Place?> place = ValueNotifier(null);
@@ -26,11 +30,16 @@ Future<void> loadPlace() async {
   final country = prefs.getString('country_$_uid');
   place.value = country == null
       ? null
-      : Place(country, prefs.getString('city_$_uid') ?? '');
+      : Place(
+          country,
+          state: prefs.getString('state_$_uid') ?? '',
+          city: prefs.getString('city_$_uid') ?? '',
+        );
 }
 
 Future<void> askPlace(BuildContext context) async {
   final country = TextEditingController(text: place.value?.country ?? '');
+  final state = TextEditingController(text: place.value?.state ?? '');
   final city = TextEditingController(text: place.value?.city ?? '');
   final saved = await showDialog<Place>(
     context: context,
@@ -52,6 +61,12 @@ Future<void> askPlace(BuildContext context) async {
             ),
             const SizedBox(height: 12),
             TextField(
+              controller: state,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'State or region'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
               controller: city,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(labelText: 'City'),
@@ -69,7 +84,11 @@ Future<void> askPlace(BuildContext context) async {
             if (country.text.trim().isEmpty) return;
             Navigator.pop(
               context,
-              Place(country.text.trim(), city.text.trim()),
+              Place(
+                country.text.trim(),
+                state: state.text.trim(),
+                city: city.text.trim(),
+              ),
             );
           },
           child: const Text('Save'),
@@ -80,6 +99,7 @@ Future<void> askPlace(BuildContext context) async {
   if (saved == null) return;
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString('country_$_uid', saved.country);
+  await prefs.setString('state_$_uid', saved.state);
   await prefs.setString('city_$_uid', saved.city);
   place.value = saved;
 }

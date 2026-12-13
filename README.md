@@ -3,11 +3,19 @@
 A Flutter app that estimates your carbon footprint with a short quiz, then helps you lower it.
 
 - Email and password sign-in (Firebase Auth)
-- Carbon quiz, score, dashboard and eco avatar
-- Action plan: the three changes that would lower your score most
-- Daily eco log, read by Google Gemini, and a chat assistant that knows your country and city
-- Weekly habit tracker and a leaderboard for the world or your country (Cloud Firestore)
-- Three colour themes, light and dark
+- A 15-question carbon quiz, ending in optional "About you" questions that shape the advice
+
+| Tab | What is there |
+|---|---|
+| Tips | This week's challenge and guides suited to where you live |
+| Track | This week, one tap per action; or describe your day and Google Gemini ticks the boxes |
+| Progress | Weekly chart and breakdown by category |
+| Chat | A Gemini assistant that knows where you live and searches for local projects |
+
+The sidebar holds badges, eco avatar, leaderboard, action plan, settings and sources.
+
+Three colour themes, light and dark. There is a weekly challenge and an optional daily
+reminder, and you choose the name shown on the leaderboard, or stay off it.
 
 ## How the score works
 
@@ -16,8 +24,8 @@ The score runs from 0 to 100, and **lower is better**.
 - **Quiz score.** 0 if every answer is the greenest one, 100 if every answer is the worst one.
 - **Last 7 days.** Each green action takes points off and each high-carbon action adds points.
   An action counts once a day, a day moves the score by at most 5, and the week by at most 15.
-- **Where actions come from.** The eco log and the Weekly Habits page. Gemini only reports which
-  actions a note mentions; the app does the arithmetic.
+- **Where actions come from.** The Track tab. You tap them, or Gemini reports which ones your note
+  mentions; the app does the arithmetic.
 
 | Change | Actions |
 |---|---|
@@ -119,6 +127,18 @@ flutter run --dart-define-from-file=env.json
 
 Without `env.json`, run `flutter run`.
 
+## Release build
+
+One APK for both 64-bit (ARMv8) and 32-bit (ARMv7) phones:
+
+```bash
+flutter build apk --release --target-platform android-arm,android-arm64
+```
+
+Add `--split-per-abi` for one smaller APK per processor type. Do not build a release you will
+share with `GEMINI_API_KEY`; to include the AI features, put the key in the cloud first
+([server/README.md](server/README.md)) and pass `GEMINI_PROXY_URL` instead.
+
 ## Development
 
 ```bash
@@ -135,14 +155,18 @@ flutter build apk --debug --dart-define-from-file=env.json
 
 | Path | Contents |
 |---|---|
-| `lib/main.dart` | Screens |
+| `lib/main.dart` | The other screens |
 | `lib/score.dart` | The score formula and the list of actions |
 | `lib/activity.dart` | Each day's actions in Firestore |
 | `lib/prompts.dart` | Instructions sent to Gemini |
+| `lib/gemini.dart` | Gemini calls, model fallback and search links |
 | `lib/sources.dart` | Further reading for each quiz topic |
 | `lib/profile_location.dart` | Country and city |
 | `lib/widgets/cozy.dart` | Theme and shared widgets |
+| `lib/screens/shell.dart` | The tabs and the sidebar |
+| `lib/screens/track_page.dart` | Daily tracking |
 | `lib/screens/action_plan_page.dart` | Action plan |
+| `lib/about_you.dart` | Optional questions about the user |
 | `lib/log_history.dart` | Weekly chart and streak |
 | `assets/` | Images and fonts (Fredoka and Nunito, [OFL](assets/fonts/OFL.txt)) |
 | `test/` | Score, chart, action plan and sign-in tests |
@@ -151,11 +175,10 @@ flutter build apk --debug --dart-define-from-file=env.json
 
 | Path | Contents |
 |---|---|
-| `leaderboard/{uid}` | display name (the part of the email before `@`), score, avatar level, rank, region |
-| `habits/{uid}/logs/{yyyy-mm-dd}` | that day's note and actions |
-| `habits/{uid}/weekly/week-{monday}` | weekly habit ticks |
+| `leaderboard/{uid}` | chosen or random display name, score, avatar level, rank, country |
+| `habits/{uid}/logs/{yyyy-mm-dd}` | that day's actions |
 
-Quiz answers, country and city are stored on the phone. The country is also saved with your
+Quiz answers, About you, country, state and city are stored on the phone. The country is also saved with your
 leaderboard entry, and the location is sent to Gemini when you chat.
 
 ## Troubleshooting
@@ -171,6 +194,6 @@ leaderboard entry, and the location is sent to Gemini when you chat.
 ## Known limitations
 
 - A key passed with `--dart-define` is still inside the built APK. Before
-  releasing the app, move Gemini calls to a server.
+  releasing the app, use the server in [server/](server/README.md).
 - Release builds are signed with the debug key.
-- Logging out or choosing *Retake Quiz* deletes the saved quiz answers on that phone.
+- Signing out deletes the saved quiz answers on that phone.

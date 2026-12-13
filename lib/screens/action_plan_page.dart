@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../widgets/cozy.dart';
+import '../widgets/menu_button.dart';
 
 /// One realistic change: move a quiz answer one option greener.
 class ActionStep {
@@ -62,7 +63,10 @@ class ActionPlanPage extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('My Action Plan')),
+      appBar: AppBar(
+        leading: menuLeading(context),
+        title: const Text('My Action Plan'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

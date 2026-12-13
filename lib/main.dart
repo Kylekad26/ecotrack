@@ -1,14 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'widgets/cozy.dart';
+import 'widgets/menu_button.dart';
+import 'widgets/tab_bar.dart';
 import 'screens/action_plan_page.dart';
 import 'log_history.dart';
+import 'about_you.dart';
+import 'challenges.dart';
+import 'public_name.dart';
+import 'reminder.dart';
+import 'screens/shell.dart';
+export 'screens/shell.dart' show DashboardScreen;
+import 'gemini.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'activity.dart';
 import 'profile_location.dart';
 import 'prompts.dart';
@@ -72,6 +80,7 @@ void main() async {
   await Firebase.initializeApp(); // ← KEEP THIS
 
   await rememberTheme();
+  await loadReminder();
 
   runApp(const EcoTrackApp());
 }
@@ -668,7 +677,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         children: [
                           const Hero(
                             tag: 'eco-logo',
-                            child: CozyBubble(Icons.eco_rounded, 0, size: 112),
+                            child: ClipOval(
+                              child: Image(
+                                image: AssetImage('assets/images/app_icon.png'),
+                                width: 112,
+                                height: 112,
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 18),
                           Text(
@@ -750,6 +765,7 @@ class _QuizScreenState extends State<QuizScreen>
     with SingleTickerProviderStateMixin {
   int idx = 0;
   final List<int> ans = [];
+  Map<String, String> _about = {};
 
   late AnimationController _animCtrl;
   late Animation<double> _fadeAnim;
@@ -892,6 +908,8 @@ class _QuizScreenState extends State<QuizScreen>
     );
     _fadeAnim = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
     _animCtrl.forward();
+    // Keeps earlier choices for anything skipped on a retake.
+    loadAboutYou().then((_) => _about = {...aboutYou.value, ..._about});
   }
 
   @override
@@ -900,28 +918,41 @@ class _QuizScreenState extends State<QuizScreen>
     super.dispose();
   }
 
-  void _onAnswer(int i) async {
+  int get _total => questions.length + aboutQuestions.length;
+
+  /// [i] is the chosen option, or null for a skipped optional question.
+  Future<void> _onAnswer(int? i) async {
+    if (_animCtrl.isAnimating) return;
     await _animCtrl.reverse();
-    setState(() {
-      ans.add(i);
-      if (idx < questions.length - 1) {
-        idx++;
-      } else {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => ResultScreen(answers: ans)),
-        );
-        return;
-      }
-    });
-    _animCtrl.forward();
+    if (!mounted) return;
+    if (idx < questions.length) {
+      ans.add(i!);
+    } else if (i != null) {
+      final q = aboutQuestions[idx - questions.length];
+      _about[q.id] = q.options[i];
+    }
+    if (idx < _total - 1) {
+      setState(() => idx++);
+      _animCtrl.forward();
+      return;
+    }
+    await saveAboutYou(_about);
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => ResultScreen(answers: ans)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final accent = colorNotifier.value;
-    final q = questions[idx];
-    final progress = (idx + 1) / questions.length;
+    final extra = idx < questions.length
+        ? null
+        : aboutQuestions[idx - questions.length];
+    final text = extra?.text ?? questions[idx].text;
+    final options = extra?.options ?? questions[idx].options;
+    final progress = (idx + 1) / _total;
 
     return Scaffold(
       appBar: AppBar(
@@ -931,7 +962,7 @@ class _QuizScreenState extends State<QuizScreen>
             padding: const EdgeInsets.only(right: 16),
             child: Center(
               child: Text(
-                '${idx + 1} / ${questions.length}',
+                '${idx + 1} / $_total',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
@@ -980,7 +1011,9 @@ class _QuizScreenState extends State<QuizScreen>
                         raised: false,
                       ),
                       child: Text(
-                        'Question ${idx + 1}',
+                        extra == null
+                            ? 'Question ${idx + 1}'
+                            : 'About you · optional',
                         style: TextStyle(
                           fontSize: 12,
                           color: accent,
@@ -990,7 +1023,7 @@ class _QuizScreenState extends State<QuizScreen>
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      q.text,
+                      text,
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -998,20 +1031,34 @@ class _QuizScreenState extends State<QuizScreen>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    SourceNote(questionSources[idx]),
+                    if (extra == null)
+                      SourceNote(questionSources[idx])
+                    else
+                      const Text(
+                        'Does not change your score. Stays on this phone and '
+                        'is sent to the AI when you chat.',
+                        style: TextStyle(fontSize: 12, color: Cozy.muted),
+                      ),
                     const SizedBox(height: 16),
                     Expanded(
                       child: ListView.separated(
-                        itemCount: q.options.length,
+                        itemCount: options.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (_, i) => _OptionTile(
-                          label: q.options[i],
+                          label: options[i],
                           number: i + 1,
                           accent: accent,
                           onTap: () => _onAnswer(i),
                         ),
                       ),
                     ),
+                    if (extra != null)
+                      Center(
+                        child: TextButton(
+                          onPressed: () => _onAnswer(null),
+                          child: const Text('Skip'),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1137,6 +1184,9 @@ String buildQuizSummary(List<int> answers) {
   return buffer.toString();
 }
 
+/// The quiz questions, for screens outside this file.
+const List<Question> quizQuestions = _QuizScreenState.questions;
+
 // ─── Result Screen ────────────────────────────────────────────────────────────
 class ResultScreen extends StatefulWidget {
   final List<int> answers;
@@ -1184,8 +1234,6 @@ class _ResultScreenState extends State<ResultScreen> {
 
     final prefs = await SharedPreferences.getInstance();
     final uid = FirebaseAuth.instance.currentUser!.uid;
-    final email = FirebaseAuth.instance.currentUser?.email ?? '';
-
     // Save locally with SharedPreferences (per user)
     await prefs.setStringList(
       'answers_$uid',
@@ -1198,7 +1246,6 @@ class _ResultScreenState extends State<ResultScreen> {
     // Upload to Firebase Leaderboard
     await publishToLeaderboard(
       uid: uid,
-      email: email,
       carbonScore: liveScore(widget.answers),
       region: place.value?.country ?? 'Unknown',
     );
@@ -1207,11 +1254,14 @@ class _ResultScreenState extends State<ResultScreen> {
 
     setState(() => _saving = false);
 
-    Navigator.pushReplacement(
-      context,
+    await loadAboutYou();
+    if (!context.mounted) return;
+    final navigator = Navigator.of(context);
+    navigator.pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => DashboardScreen(answers: widget.answers),
       ),
+      (r) => r.isFirst,
     );
   }
 
@@ -1372,348 +1422,9 @@ class CarbonService {
 }
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
-class DashboardScreen extends StatefulWidget {
-  final List<int> answers;
-  const DashboardScreen({super.key, required this.answers});
-
-  @override
-  State<DashboardScreen> createState() => _DashboardScreenState();
-}
-
-class _DashboardScreenState extends State<DashboardScreen> {
-  int _tabIdx = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await loadActivity();
-      await loadPlace();
-      if (place.value == null && mounted) await askPlace(context);
-    });
-  }
-
-  /// The score for each recent day since the first logged action.
-  Map<String, int> _recentScores() {
-    if (activity.value.isEmpty) return {};
-    final first = (activity.value.keys.toList()..sort()).first;
-    final quiz = computePercentage(widget.answers);
-    final today = DateTime.now();
-    return {
-      for (var i = 0; i < 7; i++)
-        if (dayKey(
-              DateTime(today.year, today.month, today.day - i),
-            ).compareTo(first) >=
-            0)
-          dayKey(DateTime(today.year, today.month, today.day - i)): scoreOn(
-            quiz,
-            activity.value,
-            DateTime(today.year, today.month, today.day - i),
-          ),
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final pages = [
-      SuggestionsPage(answers: widget.answers),
-      ChatbotPage(answers: widget.answers),
-    ];
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Eco Dashboard')),
-      drawer: _buildDrawer(context),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 250),
-        child: KeyedSubtree(
-          key: ValueKey(_tabIdx),
-          child: ListenableBuilder(
-            listenable: Listenable.merge([activity, place]),
-            builder: (_, _) => pages[_tabIdx],
-          ),
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIdx,
-        onDestinationSelected: (i) => setState(() => _tabIdx = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.auto_awesome_outlined),
-            selectedIcon: Icon(Icons.auto_awesome),
-            label: 'Tips',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline_rounded),
-            selectedIcon: Icon(Icons.chat_bubble_rounded),
-            label: 'AI Chat',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDrawer(BuildContext context) {
-    return Drawer(
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-            ValueListenableBuilder<Color>(
-              valueListenable: colorNotifier,
-              builder: (_, accent, _) => UserAccountsDrawerHeader(
-                decoration: BoxDecoration(color: accent),
-                accountName: const Text(
-                  'Eco Explorer',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                accountEmail: Text(
-                  FirebaseAuth.instance.currentUser?.email ??
-                      'Champion of the Earth 🌍',
-                ),
-                currentAccountPicture: const CircleAvatar(
-                  backgroundImage: AssetImage('assets/images/profile.png'),
-                ),
-              ),
-            ),
-
-            // HOME
-            ListTile(
-              leading: const CozyBubble(Icons.home_outlined, 0, size: 38),
-              title: const Text('Home'),
-              onTap: () => Navigator.popUntil(context, (r) => r.isFirst),
-            ),
-
-            const Divider(height: 1),
-
-            // RETAKE QUIZ
-            ListTile(
-              leading: const CozyBubble(Icons.refresh_rounded, 1, size: 38),
-              title: const Text('Retake Quiz'),
-              subtitle: const Text(
-                'Update your carbon score',
-                style: TextStyle(fontSize: 11),
-              ),
-              onTap: () async {
-                final prefs = await SharedPreferences.getInstance();
-                final uid = FirebaseAuth.instance.currentUser?.uid;
-                if (uid != null) {
-                  await prefs.remove('answers_$uid');
-                }
-                if (!context.mounted) return;
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const QuizScreen()),
-                );
-              },
-            ),
-
-            const Divider(height: 1),
-
-            // MAIN FEATURES
-            ListTile(
-              leading: const CozyBubble(Icons.bar_chart_rounded, 2, size: 38),
-              title: const Text('Carbon Dashboard'),
-              subtitle: const Text(
-                'Weekly progress chart',
-                style: TextStyle(fontSize: 11),
-              ),
-              onTap: () async {
-                final navigator = Navigator.of(context);
-                navigator.pop();
-                final today = DateTime.now();
-                navigator.push(
-                  MaterialPageRoute(
-                    builder: (_) => CarbonDashboardPage(
-                      weeklyScores: weekScores(
-                        _recentScores(),
-                        liveScore(widget.answers).toDouble(),
-                        today,
-                      ),
-                      days: weekLabels(today),
-                      answers: widget.answers,
-                    ),
-                  ),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const CozyBubble(Icons.checklist_rounded, 3, size: 38),
-              title: const Text('My Action Plan'),
-              subtitle: const Text(
-                'Your biggest wins',
-                style: TextStyle(fontSize: 11),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ActionPlanPage(
-                      questions: _QuizScreenState.questions,
-                      answers: widget.answers,
-                    ),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              leading: const CozyBubble(
-                Icons.emoji_nature_rounded,
-                4,
-                size: 38,
-              ),
-              title: const Text('My Eco Avatar'),
-              subtitle: const Text(
-                'See your eco level & rank',
-                style: TextStyle(fontSize: 11),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => AvatarPage(
-                      score: widget.answers.isEmpty
-                          ? 0
-                          : liveScore(widget.answers),
-                    ),
-                  ),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const CozyBubble(
-                Icons.person_outline_rounded,
-                5,
-                size: 38,
-              ),
-              title: const Text('My Profile'),
-              subtitle: const Text(
-                'Points, streak & stats',
-                style: TextStyle(fontSize: 11),
-              ),
-              onTap: () async {
-                final navigator = Navigator.of(context);
-                navigator.pop();
-                navigator.push(
-                  MaterialPageRoute(
-                    builder: (_) => ProfilePage(
-                      ecoPoints: ecoPointsFor(activity.value),
-                      streak: currentStreak(
-                        activity.value.keys.toSet(),
-                        DateTime.now(),
-                      ),
-                      score: widget.answers.isEmpty
-                          ? 0
-                          : liveScore(widget.answers),
-                    ),
-                  ),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const CozyBubble(Icons.leaderboard_rounded, 6, size: 38),
-              title: const Text('Leaderboard'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LeaderboardPage()),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const CozyBubble(
-                Icons.edit_calendar_rounded,
-                7,
-                size: 38,
-              ),
-              title: const Text('Daily Eco Log'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ScoreUpdaterPage(answers: widget.answers),
-                  ),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const CozyBubble(Icons.checklist_rounded, 8, size: 38),
-              title: const Text('Weekly Habits'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const HabitTrackerPage()),
-                );
-              },
-            ),
-
-            const Divider(height: 1),
-
-            // SETTINGS
-            ListTile(
-              leading: const CozyBubble(Icons.settings_outlined, 9, size: 38),
-              title: const Text('Settings & Themes'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SettingsPage()),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const CozyBubble(
-                Icons.info_outline_rounded,
-                10,
-                size: 38,
-              ),
-              title: const Text('About EcoTrack'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AboutPage()),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const CozyBubble(Icons.menu_book_rounded, 11, size: 38),
-              title: const Text('Sources & scoring'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SourcesPage()),
-                );
-              },
-            ),
-
-            const SizedBox(height: 20),
-
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'v1.3.0',
-                style: TextStyle(color: Cozy.muted, fontSize: 12),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+/// A question another screen wants the chat to ask. The dashboard switches to
+/// the chat, which sends it.
+final ValueNotifier<String?> chatQuestion = ValueNotifier(null);
 
 // ─── Carbon Dashboard Page ────────────────────────────────────────────────────
 class CarbonDashboardPage extends StatelessWidget {
@@ -1732,10 +1443,12 @@ class CarbonDashboardPage extends StatelessWidget {
     final accent = colorNotifier.value;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final current = weeklyScores.last!.toInt();
-    final known = weeklyScores.nonNulls.toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Carbon Dashboard')),
+      appBar: AppBar(
+        leading: const MenuButton(),
+        title: const Text('Carbon Dashboard'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -1791,13 +1504,6 @@ class CarbonDashboardPage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        'Weekly avg: ${(known.reduce((a, b) => a + b) / known.length).toInt()}%',
-                        style: const TextStyle(
-                          color: Colors.white60,
-                          fontSize: 12,
-                        ),
-                      ),
                       const Text(
                         'Lower % = better 🌿',
                         style: TextStyle(color: Colors.white54, fontSize: 11),
@@ -2093,7 +1799,10 @@ class AvatarPage extends StatelessWidget {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('My Eco Avatar')),
+      appBar: AppBar(
+        leading: menuLeading(context),
+        title: const Text('My Eco Avatar'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
@@ -2133,57 +1842,6 @@ class AvatarPage extends StatelessWidget {
                 Text(
                   'Level $level / 4',
                   style: const TextStyle(color: Cozy.muted, fontSize: 14),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: Cozy.box(
-                    context,
-                    highlight: accent,
-                    radius: 18,
-                    raised: false,
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Carbon Score',
-                            style: TextStyle(fontSize: 13),
-                          ),
-                          Text(
-                            '$score%',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: accent,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Lower score = more eco-friendly',
-                        style: TextStyle(fontSize: 11, color: Cozy.muted),
-                      ),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: score / 100),
-                          duration: const Duration(milliseconds: 1000),
-                          curve: Curves.easeOut,
-                          builder: (_, val, _) => LinearProgressIndicator(
-                            value: val,
-                            minHeight: 10,
-                            backgroundColor: Cozy.tint(context, accent, 0.20),
-                            valueColor: AlwaysStoppedAnimation(accent),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),
@@ -2329,7 +1987,10 @@ class ProfilePage extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('My Profile')),
+      appBar: AppBar(
+        leading: menuLeading(context),
+        title: const Text('My Profile'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -2417,9 +2078,9 @@ class ProfilePage extends StatelessWidget {
             children: [
               Expanded(
                 child: _StatCard(
-                  value: '$score%',
-                  label: 'Carbon Score',
-                  icon: Icons.eco_rounded,
+                  value: '${challengesWon(activity.value, DateTime.now())}',
+                  label: 'Challenges won',
+                  icon: Icons.emoji_events_rounded,
                   accent: accent,
                 ),
               ),
@@ -2445,6 +2106,14 @@ class ProfilePage extends StatelessWidget {
             title: 'First Assessment',
             desc: 'Completed your first eco quiz',
             unlocked: true,
+            accent: accent,
+            isDark: isDark,
+          ),
+          _AchievementTile(
+            icon: Icons.emoji_events_rounded,
+            title: 'Challenge winner',
+            desc: 'Finished a weekly challenge',
+            unlocked: challengesWon(activity.value, DateTime.now()) > 0,
             accent: accent,
             isDark: isDark,
           ),
@@ -2630,6 +2299,8 @@ class _AchievementTile extends StatelessWidget {
 // ─── Suggestions Page ─────────────────────────────────────────────────────────
 class SuggestionsPage extends StatefulWidget {
   final List<int> answers;
+
+  /// Opens the Track tab.
   const SuggestionsPage({super.key, required this.answers});
 
   @override
@@ -2637,21 +2308,11 @@ class SuggestionsPage extends StatefulWidget {
 }
 
 class _SuggestionsPageState extends State<SuggestionsPage> {
-  double treeScale = 0.6;
   bool showTips = false;
-
-  double get progress {
-    if (widget.answers.isEmpty) return 0;
-    final pct = liveScore(widget.answers);
-    return (1 - pct / 100).clamp(0.0, 1.0);
-  }
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (mounted) setState(() => treeScale = 1.0);
-    });
     Future.delayed(const Duration(milliseconds: 700), () {
       if (mounted) setState(() => showTips = true);
     });
@@ -2669,50 +2330,10 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = colorNotifier.value;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        // ── Forest Growth Card — now uses GlassCard ────────────────────────
-        CozyCard(
-          child: Column(
-            children: [
-              AnimatedScale(
-                scale: treeScale,
-                duration: const Duration(milliseconds: 900),
-                curve: Curves.elasticOut,
-                child: Image.asset(
-                  'assets/images/earth.png',
-                  height: 56,
-                  errorBuilder: (_, _, _) =>
-                      Icon(Icons.park_rounded, size: 56, color: accent),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Forest Growth: ${(progress * 100).toInt()}%',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 17,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Your eco-friendliness meter',
-                style: TextStyle(fontSize: 12, color: Cozy.muted),
-              ),
-              const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 10,
-                  backgroundColor: Cozy.outline(context),
-                ),
-              ),
-            ],
-          ),
-        ),
+        const ChallengeCard(),
         const SizedBox(height: 28),
         const Text(
           'Personalised Action Plans',
@@ -2932,24 +2553,16 @@ class _GuideSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          // ── glow button replaces plain ElevatedButton ──────────────────
-          GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              width: double.infinity,
-              height: 54,
-              decoration: Cozy.solid(accent, radius: 18),
-              child: const Center(
-                child: Text(
-                  "I'LL START THIS TODAY!",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ),
+          Center(
+            child: CozyButton(
+              text: 'Find local help',
+              icon: Icons.travel_explore_rounded,
+              color: accent,
+              onTap: () {
+                Navigator.pop(context);
+                chatQuestion.value =
+                    'Find local projects or services near me for: $title';
+              },
             ),
           ),
         ],
@@ -2982,35 +2595,38 @@ class _ChatbotPageState extends State<ChatbotPage> {
 
   bool _isTyping = false;
 
-  static const _apiKey = String.fromEnvironment('GEMINI_API_KEY');
-
-  // FAILSAFE MODEL ORDER
-  static const List<String> _models = [
-    "gemini-2.5-flash",
-    "gemini-flash-latest",
-    "gemini-2.0-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-pro-latest",
-  ];
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _addBotMessage(_buildGreeting());
+      chatQuestion.addListener(_takeQuestion);
+      _takeQuestion();
     });
   }
 
-  String _buildGreeting() {
-    final pct = widget.answers.isEmpty ? null : liveScore(widget.answers);
-    final rank = pct == null ? null : CarbonService.getLevel(pct);
+  @override
+  void dispose() {
+    chatQuestion.removeListener(_takeQuestion);
+    _ctrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
 
+  /// Sends a question handed over by another screen.
+  Future<void> _takeQuestion() async {
+    final question = chatQuestion.value;
+    if (question == null) return;
+    chatQuestion.value = null;
+    await loadPlace();
+    if (!mounted) return;
+    _ctrl.text = question;
+    await _send();
+  }
+
+  String _buildGreeting() {
     final sb = StringBuffer();
     sb.write('Hi! I\'m your Eco Assistant 🌱\n\n');
-
-    if (pct != null) {
-      sb.write('Your carbon score is **$pct%** — rank: **$rank**.\n\n');
-    }
 
     sb.write(
       place.value == null
@@ -3025,50 +2641,16 @@ class _ChatbotPageState extends State<ChatbotPage> {
     _scrollToBottom();
   }
 
-  Future<String?> _callGemini(
-    String instructions,
-    List<Map<String, dynamic>> contents,
-  ) async {
-    if (_apiKey.isEmpty) {
-      return 'The AI assistant is not set up. Run the app with '
-          '--dart-define-from-file=env.json.';
-    }
-
-    for (final model in _models) {
-      try {
-        final url = Uri.parse(
-          "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$_apiKey",
-        );
-
-        final res = await http.post(
-          url,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'systemInstruction': {
-              'parts': [
-                {'text': instructions},
-              ],
-            },
-            'contents': contents,
-          }),
-        );
-
-        debugPrint("Model: $model → ${res.statusCode}");
-
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          return data['candidates'][0]['content']['parts'][0]['text'];
-        }
-      } catch (e) {
-        debugPrint("Model failed: $model");
-      }
-    }
-    return null;
-  }
-
   Future<void> _send() async {
     final text = _ctrl.text.trim();
     if (text.isEmpty || _isTyping) return;
+    if (!aiAvailable) {
+      _addBotMessage(
+        'The AI assistant is not set up. Run the app with '
+        '--dart-define-from-file=env.json.',
+      );
+      return;
+    }
 
     _ctrl.clear();
 
@@ -3098,6 +2680,7 @@ class _ChatbotPageState extends State<ChatbotPage> {
           ))
             '${step.question} now "${step.current}", could be "${step.target}"',
         ],
+        about: aboutLines(),
         recentActions: [
           for (final id in recent)
             if (actionById(id) case final action?) action.label,
@@ -3115,22 +2698,25 @@ class _ChatbotPageState extends State<ChatbotPage> {
           },
       ];
 
-      final reply = await _callGemini(instructions, contents);
+      final reply = await askGemini({
+        'systemInstruction': {
+          'parts': [
+            {'text': instructions},
+          ],
+        },
+        'contents': contents,
+      }, search: true);
+      if (!mounted) return;
 
-      if (reply == null) {
-        setState(() {
-          _msgs.add({
-            'text': 'AI servers are busy right now. Try again later.',
-            'user': false,
-          });
-          _isTyping = false;
+      setState(() {
+        _msgs.add({
+          'text': reply?.text ?? 'AI servers are busy right now. Try later.',
+          'user': false,
+          'links': reply?.links,
+          'searches': reply?.searches,
         });
-      } else {
-        setState(() {
-          _msgs.add({'text': reply, 'user': false});
-          _isTyping = false;
-        });
-      }
+        _isTyping = false;
+      });
     } catch (e) {
       setState(() {
         _msgs.add({
@@ -3263,12 +2849,35 @@ class _ChatbotPageState extends State<ChatbotPage> {
                       3,
                     ),
                   ),
-                  child: _buildMessageText(_msgs[i]['text'], isUser),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildMessageText(_msgs[i]['text'], isUser),
+                      _SearchLinks(
+                        links: _msgs[i]['links'] as List<WebLink>?,
+                        searches: _msgs[i]['searches'] as List<String>?,
+                      ),
+                    ],
+                  ),
                 ),
               );
             },
           ),
         ),
+
+        if (!_isTyping)
+          ActionChip(
+            avatar: const Icon(Icons.travel_explore_rounded, size: 18),
+            label: const Text('Find local projects'),
+            shape: const StadiumBorder(),
+            onPressed: () async {
+              if (place.value == null) await askPlace(context);
+              if (place.value == null || !mounted) return;
+              _ctrl.text = 'Find local environmental projects I can join';
+              await _send();
+            },
+          ),
 
         // Typing indicator
         if (_isTyping)
@@ -3345,6 +2954,58 @@ class _ChatbotPageState extends State<ChatbotPage> {
   }
 }
 
+Future<void> openLink(BuildContext context, Uri url) async {
+  final messenger = ScaffoldMessenger.of(context);
+  if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Could not open the link.')),
+    );
+  }
+}
+
+/// The pages behind a searched answer. Google asks apps that use its search to
+/// offer the searches too.
+class _SearchLinks extends StatelessWidget {
+  final List<WebLink>? links;
+  final List<String>? searches;
+  const _SearchLinks({this.links, this.searches});
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = [
+      for (final link in links ?? const <WebLink>[])
+        (Icons.open_in_new_rounded, link.title, Uri.parse(link.url)),
+      for (final query in (searches ?? const <String>[]).take(2))
+        (
+          Icons.search_rounded,
+          query,
+          Uri.https('www.google.com', '/search', {'q': query}),
+        ),
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final (icon, label, url) in chips)
+            ActionChip(
+              avatar: Icon(icon, size: 16),
+              label: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
+              ),
+              shape: const StadiumBorder(),
+              onPressed: () => openLink(context, url),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DotPulse extends StatefulWidget {
   final Color accent;
   final int delay;
@@ -3395,13 +3056,29 @@ class _DotPulseState extends State<_DotPulse>
 }
 
 // ─── Settings Page ────────────────────────────────────────────────────────────
+/// Forgets this user's answers on this phone and returns to the sign-in page.
+Future<void> signOut(BuildContext context) async {
+  final root = Navigator.of(context, rootNavigator: true);
+  final prefs = await SharedPreferences.getInstance();
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  await prefs.remove('answers_$uid');
+  activity.value = {};
+  place.value = null;
+  aboutYou.value = {};
+  root.popUntil((r) => r.isFirst);
+  await FirebaseAuth.instance.signOut();
+}
+
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(
+        leading: menuLeading(context),
+        title: const Text('Settings'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -3453,6 +3130,12 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
+          _sectionLabel('Leaderboard'),
+          const LeaderboardNameCard(),
+          const SizedBox(height: 24),
+          _sectionLabel('Reminder'),
+          const ReminderTile(),
+          const SizedBox(height: 24),
           _sectionLabel('Where you live'),
           Card(
             child: ValueListenableBuilder<Place?>(
@@ -3465,6 +3148,19 @@ class SettingsPage extends StatelessWidget {
                   await askPlace(context);
                 },
               ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          _sectionLabel('Account'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.logout_rounded),
+              title: const Text('Sign out'),
+              subtitle: const Text(
+                'Clears your quiz from this phone',
+                style: TextStyle(fontSize: 12),
+              ),
+              onTap: () => signOut(context),
             ),
           ),
         ],
@@ -3491,21 +3187,26 @@ class SettingsPage extends StatelessWidget {
       children: [
         ValueListenableBuilder<Color>(
           valueListenable: colorNotifier,
-          builder: (_, current, _) => AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              border: current == color
-                  ? Border.all(color: Cozy.ink, width: 4)
+          builder: (_, current, _) => DottedRing(
+            color: current == color ? color : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+
+                boxShadow: Cozy.lip(Cozy.darken(color)),
+              ),
+              child: current == color
+                  ? const Icon(
+                      Icons.check_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    )
                   : null,
-              boxShadow: Cozy.lip(Cozy.darken(color)),
             ),
-            child: current == color
-                ? const Icon(Icons.check_rounded, color: Colors.white, size: 20)
-                : null,
           ),
         ),
         const SizedBox(height: 6),
@@ -3516,58 +3217,135 @@ class SettingsPage extends StatelessWidget {
 }
 
 // ─── About Page ───────────────────────────────────────────────────────────────
+class LeaderboardNameCard extends StatefulWidget {
+  const LeaderboardNameCard({super.key});
+
+  @override
+  State<LeaderboardNameCard> createState() => _LeaderboardNameCardState();
+}
+
+class _LeaderboardNameCardState extends State<LeaderboardNameCard> {
+  final _name = TextEditingController();
+  bool _listed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    loadPublicName(uid).then((me) {
+      if (!mounted) return;
+      setState(() {
+        _name.text = me.name;
+        _listed = me.listed;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    await savePublicName(_name.text, listed: _listed);
+    var message = 'Saved';
+    try {
+      await syncLeaderboard(await savedAnswers());
+    } catch (e) {
+      debugPrint('Could not update the leaderboard: $e');
+      message = 'Saved on this phone; the leaderboard could not be updated.';
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) => CozyCard(
+    child: Column(
+      children: [
+        TextField(
+          controller: _name,
+          maxLength: maxNameLength,
+          decoration: const InputDecoration(labelText: 'Name others see'),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show me on the leaderboard'),
+          value: _listed,
+          onChanged: (on) {
+            setState(() => _listed = on);
+            _save();
+          },
+        ),
+        ElevatedButton(onPressed: _save, child: const Text('Save name')),
+      ],
+    ),
+  );
+}
+
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
+  static const _features = [
+    (Icons.lightbulb_rounded, 'Tips', 'Guides picked for where you live.'),
+    (Icons.check_circle_rounded, 'Track', 'Tap what you did, or describe it.'),
+    (Icons.bar_chart_rounded, 'Progress', 'Your week and biggest sources.'),
+    (Icons.forum_rounded, 'Chat', 'Ask questions and find local projects.'),
+    (Icons.menu_rounded, 'Menu', 'Badges, leaderboard and settings.'),
+  ];
+
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('About EcoTrack')),
-      body: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          children: [
-            const SizedBox(height: 20),
-            Container(
-              width: 90,
-              height: 90,
-              decoration: const BoxDecoration(
-                color: AppColors.greenSurface,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.eco_rounded,
-                size: 48,
-                color: AppColors.green,
-              ),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: menuLeading(context),
+      title: const Text('About EcoTrack'),
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const Center(
+          child: ClipOval(
+            child: Image(
+              image: AssetImage('assets/images/app_icon.png'),
+              width: 96,
+              height: 96,
             ),
-            const SizedBox(height: 20),
-            const Text(
-              'EcoTrack',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
-            ),
-            const Text(
-              'v1.3.0',
-              style: TextStyle(color: Cozy.muted, fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Sustainability at your fingertips.',
-              style: TextStyle(color: Cozy.muted),
-            ),
-            const Divider(height: 40),
-            const Text(
-              'EcoTrack uses smart analytics and AI to help you understand your carbon footprint. '
-              'By tracking travel, diet, and energy habits, we provide the tools you need to make '
-              'a positive impact on the planet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15, height: 1.7, color: Cozy.muted),
-            ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
+        const SizedBox(height: 12),
+        Text(
+          'EcoTrack',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Estimate your carbon footprint, build better habits and find '
+          'ways to act where you live.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Cozy.muted),
+        ),
+        const SizedBox(height: 20),
+        for (final (i, (icon, title, text)) in _features.indexed)
+          Card(
+            child: ListTile(
+              leading: CozyBubble(icon, i),
+              title: Text(title),
+              subtitle: Text(text),
+            ),
+          ),
+        const SizedBox(height: 12),
+        const Text(
+          'Your score is an estimate made for learning, not a scientific '
+          'measurement. AI answers can be wrong; check important facts.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Cozy.muted, fontSize: 12),
+        ),
+      ],
+    ),
+  );
 }
 
 // ─── Resources Page ───────────────────────────────────────────────────────────
@@ -3629,7 +3407,10 @@ class SourcesPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final heading = Theme.of(context).textTheme.titleMedium;
     return Scaffold(
-      appBar: AppBar(title: const Text('Sources & scoring')),
+      appBar: AppBar(
+        leading: menuLeading(context),
+        title: const Text('Sources & scoring'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -3681,491 +3462,210 @@ class LeaderboardPage extends StatefulWidget {
   State<LeaderboardPage> createState() => _LeaderboardPageState();
 }
 
-class _LeaderboardPageState extends State<LeaderboardPage>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabCtrl;
-  String _selectedRegion = 'Global';
-  final List<String> _regions = ['Global', 'My country'];
+class _LeaderboardPageState extends State<LeaderboardPage> {
+  bool _myCountry = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _tabCtrl = TabController(length: 2, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabCtrl.dispose();
-    super.dispose();
-  }
-
-  Query<Map<String, dynamic>> _buildQuery() {
-    Query<Map<String, dynamic>> q = FirebaseFirestore.instance
-        .collection('leaderboard')
-        .orderBy('carbonScore', descending: false) // lower = better
-        .limit(50);
-    if (_selectedRegion != 'Global') {
-      q = q.where('region', isEqualTo: place.value?.country ?? 'Unknown');
-    }
-    return q;
-  }
+  // Filtered on the phone, so no extra Firestore index is needed.
+  final _rows = FirebaseFirestore.instance
+      .collection('leaderboard')
+      .orderBy('carbonScore') // lower is better
+      .snapshots();
 
   @override
   Widget build(BuildContext context) {
     final accent = colorNotifier.value;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final myUid = FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('🌍 Leaderboard'),
-        bottom: TabBar(
-          controller: _tabCtrl,
-          indicatorColor: accent,
-          labelColor: accent,
-          unselectedLabelColor: Cozy.muted,
-          tabs: const [
-            Tab(text: 'Rankings'),
-            Tab(text: 'My Rank'),
-          ],
-        ),
+        leading: menuLeading(context),
+        title: const Text('Leaderboard'),
       ),
-      body: TabBarView(
-        controller: _tabCtrl,
-        children: [
-          // ── Tab 1: Global / Regional Rankings ───────────────────────────
-          Column(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _rows,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text(
+                'Could not load the leaderboard.',
+                style: TextStyle(color: Cozy.muted),
+              ),
+            );
+          }
+          if (!snapshot.hasData) {
+            return Center(child: CircularProgressIndicator(color: accent));
+          }
+          final docs = [
+            for (final doc in snapshot.data!.docs)
+              if (!_myCountry || doc.data()['region'] == place.value?.country)
+                doc,
+          ];
+          final mine = docs.indexWhere((d) => d.id == myUid);
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
-              // Region filter chips
-              SizedBox(
-                height: 56,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
+              _standing(accent, mine, docs.length),
+              const SizedBox(height: 16),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  backgroundColor: Cozy.surface(context),
+                  selectedBackgroundColor: accent,
+                  selectedForegroundColor: Colors.white,
+                  side: BorderSide(color: Cozy.outline(context), width: 2),
+                ),
+                segments: const [
+                  ButtonSegment(value: false, label: Text('World')),
+                  ButtonSegment(value: true, label: Text('My country')),
+                ],
+                selected: {_myCountry},
+                onSelectionChanged: (s) => setState(() => _myCountry = s.first),
+              ),
+              const SizedBox(height: 14),
+              if (docs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text(
+                    'Nobody here yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Cozy.muted),
                   ),
-                  itemCount: _regions.length,
-                  itemBuilder: (_, i) {
-                    final selected = _selectedRegion == _regions[i];
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(_regions[i]),
-                        selected: selected,
-                        selectedColor: Cozy.tint(context, accent, 0.40),
-                        onSelected: (_) =>
-                            setState(() => _selectedRegion = _regions[i]),
-                        labelStyle: TextStyle(
-                          color: selected ? accent : Cozy.muted,
-                          fontWeight: selected
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                          fontSize: 13,
-                        ),
-                        side: BorderSide(color: selected ? accent : Cozy.muted),
-                      ),
-                    );
-                  },
                 ),
-              ),
-
-              Expanded(
-                child: StreamBuilder<QuerySnapshot>(
-                  stream: _buildQuery().snapshots(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return Center(
-                        child: CircularProgressIndicator(color: accent),
-                      );
-                    }
-                    if (snapshot.hasError) {
-                      return Center(
-                        child: Text(
-                          'Error loading leaderboard.\nCheck Firestore rules.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Cozy.muted),
-                        ),
-                      );
-                    }
-                    final docs = snapshot.data?.docs ?? [];
-                    if (docs.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.emoji_nature_rounded,
-                              size: 56,
-                              color: Cozy.muted,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'No players yet in this region!\nBe the first.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: Cozy.muted),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: docs.length,
-                      itemBuilder: (_, i) {
-                        final data = docs[i].data() as Map<String, dynamic>;
-                        final uid = docs[i].id;
-                        final isMe = uid == myUid;
-                        final score =
-                            (data['carbonScore'] as num?)?.toInt() ?? 50;
-                        final name =
-                            data['displayName'] as String? ?? 'Eco Explorer';
-                        final region = data['region'] as String? ?? 'Unknown';
-                        final level = CarbonService.getAvatarLevel(score);
-                        final rank = CarbonService.getAvatarTitle(level);
-                        final icon = CarbonService.getAvatarIcon(level);
-
-                        return _LeaderboardTile(
-                          position: i + 1,
-                          name: name,
-                          score: score,
-                          rank: rank,
-                          region: region,
-                          icon: icon,
-                          isMe: isMe,
-                          accent: accent,
-                          isDark: isDark,
-                        );
-                      },
-                    );
-                  },
+              for (var i = 0; i < docs.length && i < 50; i++)
+                _LeaderboardTile(
+                  position: i + 1,
+                  data: docs[i].data(),
+                  isMe: docs[i].id == myUid,
+                  accent: accent,
                 ),
-              ),
             ],
-          ),
-
-          // ── Tab 2: My Rank ───────────────────────────────────────────────
-          _MyRankTab(accent: accent, isDark: isDark),
-        ],
+          );
+        },
       ),
     );
   }
+
+  Widget _standing(Color accent, int mine, int total) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+    decoration: Cozy.solid(accent),
+    child: Row(
+      children: [
+        Text(
+          mine < 0 ? '—' : '#${mine + 1}',
+          style: const TextStyle(
+            fontFamily: Cozy.headingFont,
+            fontSize: 40,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(width: 18),
+        Expanded(
+          child: Text(
+            mine < 0
+                ? 'You are not listed here.'
+                : 'Your place out of $total.\nA lower score ranks higher.',
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _LeaderboardTile extends StatelessWidget {
   final int position;
-  final String name, rank, region;
-  final int score;
-  final IconData icon;
-  final bool isMe, isDark;
+  final Map<String, dynamic> data;
+  final bool isMe;
   final Color accent;
 
   const _LeaderboardTile({
     required this.position,
-    required this.name,
-    required this.score,
-    required this.rank,
-    required this.region,
-    required this.icon,
+    required this.data,
     required this.isMe,
     required this.accent,
-    required this.isDark,
   });
 
-  Color get _medalColor {
-    if (position == 1) return const Color(0xFFFFD700);
-    if (position == 2) return const Color(0xFFC0C0C0);
-    if (position == 3) return const Color(0xFFCD7F32);
-    return Colors.transparent;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final isTop3 = position <= 3;
-
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 300 + (position * 40)),
-      curve: Curves.easeOut,
-      builder: (_, val, child) => Opacity(
-        opacity: val,
-        child: Transform.translate(
-          offset: Offset(0, (1 - val) * 20),
-          child: child,
-        ),
-      ),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(14),
-        decoration: Cozy.box(
-          context,
-          highlight: isMe ? accent : (isTop3 ? _medalColor : null),
-          radius: 22,
-        ),
-        child: Row(
-          children: [
-            // Position badge
-            SizedBox(
-              width: 36,
-              child: isTop3
-                  ? Text(
-                      position == 1
-                          ? '🥇'
-                          : position == 2
-                          ? '🥈'
-                          : '🥉',
-                      style: const TextStyle(fontSize: 22),
-                      textAlign: TextAlign.center,
-                    )
-                  : Text(
-                      '#$position',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: Cozy.muted,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-            ),
-            const SizedBox(width: 8),
-
-            // Avatar icon
-            Container(
-              width: 42,
-              height: 42,
-              decoration: Cozy.dot(Cozy.tint(context, accent, 0.18)),
-              child: Icon(icon, size: 22, color: accent),
-            ),
-            const SizedBox(width: 12),
-
-            // Name + rank + region
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (isMe) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Cozy.tint(context, accent, 0.18),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            'YOU',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: accent,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$rank • $region',
-                    style: const TextStyle(fontSize: 11, color: Cozy.muted),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-
-            // Score
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '$score%',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    color: accent,
-                  ),
-                ),
-                Text(
-                  'carbon',
-                  style: TextStyle(fontSize: 10, color: Cozy.muted),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    final score = (data['carbonScore'] as num?)?.toInt() ?? 50;
+    final title = CarbonService.getAvatarTitle(
+      CarbonService.getAvatarLevel(score),
     );
-  }
-}
+    // Shades of the theme colour only: full for first, lighter for the next two.
+    final (fill, ink) = switch (position) {
+      1 => (accent, Colors.white),
+      2 || 3 => (Cozy.tint(context, accent, 0.30), accent),
+      _ => (Cozy.outline(context), Cozy.muted),
+    };
 
-class _MyRankTab extends StatelessWidget {
-  final Color accent;
-  final bool isDark;
-  const _MyRankTab({required this.accent, required this.isDark});
-
-  @override
-  Widget build(BuildContext context) {
-    final myUid = FirebaseAuth.instance.currentUser?.uid;
-    if (myUid == null) {
-      return const Center(child: Text('Not signed in'));
-    }
-
-    return FutureBuilder<QuerySnapshot>(
-      future: FirebaseFirestore.instance
-          .collection('leaderboard')
-          .orderBy('carbonScore', descending: false)
-          .get(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Center(child: CircularProgressIndicator(color: accent));
-        }
-
-        final docs = snapshot.data?.docs ?? [];
-        final myIdx = docs.indexWhere((d) => d.id == myUid);
-        final myRank = myIdx == -1 ? null : myIdx + 1;
-        final myData = myIdx == -1
-            ? null
-            : docs[myIdx].data() as Map<String, dynamic>;
-        final total = docs.length;
-
-        return ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            // Big rank display
-            Center(
-              child: Container(
-                padding: const EdgeInsets.all(32),
-                decoration: Cozy.dot(accent),
-                child: Column(
-                  children: [
-                    Text(
-                      myRank == null ? '—' : '#$myRank',
-                      style: const TextStyle(
-                        fontSize: 52,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                        height: 1,
-                      ),
-                    ),
-                    Text(
-                      myRank == null ? 'Not ranked' : 'of $total players',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 28),
-
-            if (myData != null) ...[
-              _rankInfoRow(
-                context,
-                'Carbon Score',
-                '${myData['carbonScore']}%',
-                Icons.eco_rounded,
-                accent,
-              ),
-              _rankInfoRow(
-                context,
-                'Eco Rank',
-                myData['rank'] ?? '—',
-                Icons.emoji_nature_rounded,
-                accent,
-              ),
-              _rankInfoRow(
-                context,
-                'Region',
-                myData['region'] ?? '—',
-                Icons.location_on_outlined,
-                accent,
-              ),
-              _rankInfoRow(
-                context,
-                'Percentile',
-                myRank == null
-                    ? '—'
-                    : 'Top ${((myRank / total) * 100).toInt()}%',
-                Icons.bar_chart_rounded,
-                accent,
-              ),
-            ] else ...[
-              Center(
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 40,
-                      color: Cozy.muted,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Complete the quiz to appear\non the leaderboard!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Cozy.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _rankInfoRow(
-    BuildContext context,
-    String label,
-    String value,
-    IconData icon,
-    Color accent,
-  ) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: Cozy.box(
         context,
-        highlight: accent,
-        radius: 18,
-        raised: false,
+        highlight: isMe ? accent : null,
+        radius: 20,
       ),
       child: Row(
         children: [
-          Icon(icon, color: accent, size: 20),
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: Cozy.dot(fill),
+            child: Text(
+              '$position',
+              style: TextStyle(fontWeight: FontWeight.bold, color: ink),
+            ),
+          ),
           const SizedBox(width: 14),
-          Text(label, style: const TextStyle(fontSize: 14)),
-          const Spacer(),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${data['displayName'] ?? 'Eco Explorer'}'
+                  '${isMe ? ' (you)' : ''}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: Cozy.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
           Text(
-            value,
+            '$score%',
             style: TextStyle(
-              fontWeight: FontWeight.bold,
+              fontFamily: Cozy.headingFont,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
               color: accent,
-              fontSize: 14,
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// The quiz answers saved on this phone for the signed-in user.
+Future<List<int>> savedAnswers() async {
+  final prefs = await SharedPreferences.getInstance();
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  return [
+    for (final a in prefs.getStringList('answers_$uid') ?? const <String>[])
+      int.tryParse(a) ?? 0,
+  ];
 }
 
 Future<void> syncLeaderboard(List<int> answers) async {
@@ -4173,7 +3673,6 @@ Future<void> syncLeaderboard(List<int> answers) async {
   if (user == null || answers.isEmpty) return;
   await publishToLeaderboard(
     uid: user.uid,
-    email: user.email ?? '',
     carbonScore: liveScore(answers),
     region: place.value?.country ?? 'Unknown',
   );
@@ -4182,1314 +3681,25 @@ Future<void> syncLeaderboard(List<int> answers) async {
 // ─── Call this after quiz completes (in _saveAndContinue) ─────────────────────
 Future<void> publishToLeaderboard({
   required String uid,
-  required String email,
   required int carbonScore,
   required String region,
 }) async {
   final level = CarbonService.getAvatarLevel(carbonScore);
   final rank = CarbonService.getAvatarTitle(level);
 
-  // Use first part of email as display name
-  final displayName = email.split('@')[0];
+  final me = await loadPublicName(uid);
+  final row = FirebaseFirestore.instance.collection('leaderboard').doc(uid);
+  if (!me.listed) {
+    await row.delete();
+    return;
+  }
 
-  await FirebaseFirestore.instance.collection('leaderboard').doc(uid).set({
-    'displayName': displayName,
+  await row.set({
+    'displayName': me.name,
     'carbonScore': carbonScore,
     'avatarLevel': level,
     'rank': rank,
     'region': region,
     'updatedAt': FieldValue.serverTimestamp(),
   }, SetOptions(merge: true));
-}
-
-class ScoreUpdaterPage extends StatefulWidget {
-  final List<int> answers;
-
-  const ScoreUpdaterPage({super.key, required this.answers});
-
-  @override
-  State<ScoreUpdaterPage> createState() => _ScoreUpdaterPageState();
-}
-
-class _ScoreUpdaterPageState extends State<ScoreUpdaterPage>
-    with SingleTickerProviderStateMixin {
-  final _ctrl = TextEditingController();
-  bool _loading = false;
-  bool _done = false;
-  int? _deltaPoints;
-  String? _summary;
-  List<String> _detectedHabits = [];
-  late int _displayScore;
-  late int _previousScore;
-  late AnimationController _animCtrl;
-  late Animation<double> _scaleAnim;
-
-  static const _apiKey = String.fromEnvironment('GEMINI_API_KEY');
-
-  static const String _model = "gemini-2.5-flash";
-  // Quick-tap suggestion prompts
-  static const _suggestions = [
-    ('Took public transport', Icons.directions_bus_rounded),
-    ('Walked or cycled', Icons.directions_walk_rounded),
-    ('Ate a plant-based meal', Icons.eco_rounded),
-    ('Skipped the AC', Icons.air_rounded),
-    ('Separated my waste', Icons.delete_sweep_rounded),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _displayScore = liveScore(widget.answers);
-    _previousScore = _displayScore;
-    loadActivity().then((_) {
-      if (mounted) setState(() => _displayScore = liveScore(widget.answers));
-    });
-
-    _animCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-    _scaleAnim = Tween<double>(
-      begin: 0.8,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _animCtrl, curve: Curves.elasticOut));
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    _animCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final text = _ctrl.text.trim();
-    if (text.isEmpty || _loading) return;
-
-    if (_apiKey.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('AI scoring needs a GEMINI_API_KEY.')),
-      );
-      return;
-    }
-
-    setState(() {
-      _loading = true;
-      _done = false;
-      _deltaPoints = null;
-      _summary = null;
-      _detectedHabits = [];
-    });
-
-    try {
-      final url = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/$_model:generateContent?key=$_apiKey',
-      );
-
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          "contents": [
-            {
-              "parts": [
-                {"text": logInstructions(text)},
-              ],
-            },
-          ],
-          "generationConfig": {
-            "temperature": 0,
-            "responseMimeType": "application/json",
-          },
-        }),
-      );
-
-      debugPrint('Gemini status: ${res.statusCode}');
-
-      final data = jsonDecode(res.body);
-
-      if (data == null ||
-          data['candidates'] == null ||
-          data['candidates'].isEmpty ||
-          data['candidates'][0]['content'] == null) {
-        throw Exception('Invalid AI response');
-      }
-
-      final rawText =
-          data['candidates'][0]['content']['parts'][0]['text'] as String;
-
-      // Strip any markdown fences just in case
-      final clean = rawText
-          .replaceAll('```json', '')
-          .replaceAll('```', '')
-          .trim();
-      final parsed = jsonDecode(clean) as Map<String, dynamic>;
-
-      final found = <String>{
-        for (final id in parsed['actions'] as List<dynamic>? ?? [])
-          if (actionById('$id') != null) '$id',
-      };
-      final summary = parsed['summary'] as String? ?? '';
-      final habits = [for (final id in found) actionById(id)!.label];
-
-      final before = liveScore(widget.answers);
-      final today = _todayKey();
-      final dayActions = {...?activity.value[today], ...found};
-      await addLogActions(today, found, {
-        'entry': text,
-        'summary': summary,
-        'pointsDelta': dayChange(dayActions),
-      });
-      final newScore = liveScore(widget.answers);
-      final delta = newScore - before;
-      await syncLeaderboard(widget.answers);
-
-      setState(() {
-        _deltaPoints = delta;
-        _summary = summary;
-        _detectedHabits = habits;
-        _previousScore = before;
-        _displayScore = newScore;
-        _done = true;
-        _loading = false;
-      });
-      _animCtrl.forward(from: 0);
-    } catch (e) {
-      setState(() => _loading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Error: $e',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            backgroundColor: Colors.redAccent,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
-  String _todayKey() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = colorNotifier.value;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Daily Eco Log'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.help_outline_rounded),
-            tooltip: 'How the score works',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SourcesPage()),
-            ),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-        children: [
-          // ── Score Display ─────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: Cozy.solid(accent),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'CARBON SCORE',
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                          letterSpacing: 1.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      TweenAnimationBuilder<int>(
-                        tween: IntTween(
-                          begin: _previousScore,
-                          end: _displayScore,
-                        ),
-                        duration: const Duration(milliseconds: 800),
-                        curve: Curves.easeOut,
-                        builder: (_, val, _) => Text(
-                          '$val%',
-                          style: const TextStyle(
-                            fontSize: 36,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            height: 1,
-                          ),
-                        ),
-                      ),
-                      const Text(
-                        'Lower = more eco-friendly 🌿',
-                        style: TextStyle(color: Colors.white60, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_done && _deltaPoints != null)
-                  ScaleTransition(
-                    scale: _scaleAnim,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Cozy.darken(accent),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Cozy.darken(accent, 0.15)),
-                      ),
-                      child: Text(
-                        _deltaPoints! <= 0
-                            ? '${_deltaPoints}pts ✅'
-                            : '+${_deltaPoints}pts ⚠️',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // ── Result Card ───────────────────────────────────────────────
-          if (_done) ...[
-            AnimatedOpacity(
-              opacity: _done ? 1 : 0,
-              duration: const Duration(milliseconds: 500),
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: Cozy.box(context, radius: 22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          _deltaPoints! <= 0
-                              ? Icons.check_circle_rounded
-                              : Icons.info_rounded,
-                          color: _deltaPoints! <= 0
-                              ? Colors.green
-                              : Colors.orange,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Analysis Complete',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    if (_summary != null)
-                      Text(
-                        _summary!,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          height: 1.5,
-                          color: Cozy.muted,
-                        ),
-                      ),
-                    if (_detectedHabits.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      const Text(
-                        'HABITS DETECTED',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                          color: Cozy.muted,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _detectedHabits
-                            .map(
-                              (h) => Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: Cozy.box(
-                                  context,
-                                  highlight: accent,
-                                  radius: 20,
-                                  raised: false,
-                                ),
-                                child: Text(
-                                  h,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: accent,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-          ],
-
-          // ── Input Area ────────────────────────────────────────────────
-          const Text(
-            'What did you do today?',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 10),
-
-          TextField(
-            controller: _ctrl,
-            maxLines: 2,
-            textInputAction: TextInputAction.newline,
-            decoration: InputDecoration(
-              hintText: 'e.g. "Took the metro and had a veg lunch"',
-              hintStyle: TextStyle(
-                color: Cozy.muted,
-                fontSize: 13,
-                height: 1.5,
-              ),
-              alignLabelWithHint: true,
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Quick-tap suggestions
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (label, icon) in _suggestions)
-                ActionChip(
-                  avatar: Icon(icon, size: 16, color: accent),
-                  label: Text(label, style: const TextStyle(fontSize: 12)),
-                  backgroundColor: Cozy.tint(context, accent, 0.14),
-                  side: BorderSide(
-                    color: Cozy.tint(context, accent, 0.55),
-                    width: 2,
-                  ),
-                  shape: const StadiumBorder(),
-                  onPressed: () {
-                    final current = _ctrl.text.trim();
-                    _ctrl.text = current.isEmpty ? label : '$current. $label';
-                    _ctrl.selection = TextSelection.collapsed(
-                      offset: _ctrl.text.length,
-                    );
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 18),
-
-          Center(
-            child: CozyButton(
-              text: _loading ? 'Reading your day…' : "I'll update the score",
-              icon: _loading
-                  ? Icons.hourglass_top_rounded
-                  : Icons.auto_awesome_rounded,
-              color: accent,
-              onTap: _submit,
-            ),
-          ),
-
-          // ── Past Logs ─────────────────────────────────────────────────
-          const SizedBox(height: 22),
-          const Text(
-            'Recent Logs',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          _RecentLogsList(accent: accent, isDark: isDark),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecentLogsList extends StatelessWidget {
-  final Color accent;
-  final bool isDark;
-  const _RecentLogsList({required this.accent, required this.isDark});
-
-  @override
-  Widget build(BuildContext context) {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return const SizedBox();
-
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('habits')
-          .doc(uid)
-          .collection('logs')
-          .orderBy('timestamp', descending: true)
-          .limit(10)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return Center(
-            child: Text(
-              'No logs yet. Start by describing your day above!',
-              style: TextStyle(color: Cozy.muted, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
-          );
-        }
-
-        return Column(
-          children: snapshot.data!.docs
-              .where((d) => (d.data() as Map)['entry'] != null)
-              .take(3)
-              .map((doc) {
-                final data = doc.data() as Map<String, dynamic>;
-                final delta = (data['pointsDelta'] as num?)?.toInt() ?? 0;
-                final entry = data['entry'] as String? ?? '';
-                final dateStr = doc.id; // YYYY-MM-DD
-
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: Cozy.box(context, radius: 18),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Cozy.tint(
-                            context,
-                            delta <= 0 ? Colors.green : Colors.orange,
-                            0.2,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          delta <= 0 ? '$delta' : '+$delta',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: delta <= 0 ? Colors.green : Colors.orange,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              entry.length > 80
-                                  ? '${entry.substring(0, 80)}...'
-                                  : entry,
-                              style: const TextStyle(fontSize: 13, height: 1.4),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              dateStr,
-                              style: TextStyle(fontSize: 11, color: Cozy.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              })
-              .toList(),
-        );
-      },
-    );
-  }
-}
-
-class HabitTrackerPage extends StatefulWidget {
-  const HabitTrackerPage({super.key});
-
-  @override
-  State<HabitTrackerPage> createState() => _HabitTrackerPageState();
-}
-
-class _HabitTrackerPageState extends State<HabitTrackerPage> {
-  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-  static const List<Map<String, dynamic>> _habits = [
-    {
-      'id': 'public_transport',
-      'label': 'Public Transport',
-      'icon': Icons.directions_bus_rounded,
-      'points': 10,
-      'desc': 'Metro, bus, or train today',
-      'category': 'Transport',
-    },
-    {
-      'id': 'walk_cycle',
-      'label': 'Walk / Cycle',
-      'icon': Icons.directions_walk_rounded,
-      'points': 10,
-      'desc': 'No motor vehicle for short trips',
-      'category': 'Transport',
-    },
-    {
-      'id': 'plant_meal',
-      'label': 'Plant-Based Meal',
-      'icon': Icons.eco_rounded,
-      'points': 10,
-      'desc': 'At least one vegetarian/vegan meal',
-      'category': 'Diet',
-    },
-    {
-      'id': 'no_delivery',
-      'label': 'No Food Delivery',
-      'icon': Icons.no_food_rounded,
-      'points': 10,
-      'desc': 'Cooked at home or ate at office',
-      'category': 'Diet',
-    },
-    {
-      'id': 'reusable',
-      'label': 'Reusable Items',
-      'icon': Icons.shopping_bag_outlined,
-      'points': 10,
-      'desc': 'Bag, bottle, or container today',
-      'category': 'Waste',
-    },
-    {
-      'id': 'segregate',
-      'label': 'Waste Segregation',
-      'icon': Icons.delete_sweep_rounded,
-      'points': 10,
-      'desc': 'Green + Blue bin separation',
-      'category': 'Waste',
-    },
-    {
-      'id': 'short_shower',
-      'label': 'Short Shower',
-      'icon': Icons.shower_rounded,
-      'points': 10,
-      'desc': 'Under 5 minutes',
-      'category': 'Water',
-    },
-    {
-      'id': 'lights_off',
-      'label': 'Lights Off',
-      'icon': Icons.lightbulb_outline_rounded,
-      'points': 10,
-      'desc': 'Switched off all unused lights',
-      'category': 'Energy',
-    },
-    {
-      'id': 'no_ac',
-      'label': 'No / Low AC',
-      'icon': Icons.air_rounded,
-      'points': 10,
-      'desc': 'Used fan or natural ventilation',
-      'category': 'Energy',
-    },
-    {
-      'id': 'mindful_purchase',
-      'label': 'No Impulse Buy',
-      'icon': Icons.remove_shopping_cart_outlined,
-      'points': 10,
-      'desc': 'Avoided unnecessary shopping',
-      'category': 'Consumption',
-    },
-  ];
-
-  String _selectedDay = '';
-  Map<String, Set<String>> _weekData = {}; // day -> Set<habitId>
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedDay = _todayAbbrev();
-    _loadWeekData();
-  }
-
-  /// The Monday of this week, so a week's ticks stay in one document.
-  String _weekKey() => 'week-${dayKey(_dateOf('Mon'))}';
-
-  DateTime _dateOf(String day) {
-    final now = DateTime.now();
-    return DateTime(
-      now.year,
-      now.month,
-      now.day - (now.weekday - 1) + _days.indexOf(day),
-    );
-  }
-
-  String _todayAbbrev() {
-    const map = {
-      1: 'Mon',
-      2: 'Tue',
-      3: 'Wed',
-      4: 'Thu',
-      5: 'Fri',
-      6: 'Sat',
-      7: 'Sun',
-    };
-    return map[DateTime.now().weekday] ?? 'Mon';
-  }
-
-  bool _isDayInFuture(String day) {
-    final todayIdx = _days.indexOf(_todayAbbrev());
-    final dayIdx = _days.indexOf(day);
-    return dayIdx > todayIdx;
-  }
-
-  Future<void> _loadWeekData() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('habits')
-          .doc(uid)
-          .collection('weekly')
-          .doc(_weekKey())
-          .get();
-      if (doc.exists) {
-        final raw = doc.data()?['completedDays'] as Map<String, dynamic>? ?? {};
-        setState(() {
-          _weekData = raw.map(
-            (k, v) => MapEntry(k, Set<String>.from(v as List)),
-          );
-        });
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _toggleHabit(String habitId) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null || _isDayInFuture(_selectedDay)) return;
-
-    setState(() {
-      _weekData[_selectedDay] ??= {};
-      if (_weekData[_selectedDay]!.contains(habitId)) {
-        _weekData[_selectedDay]!.remove(habitId);
-      } else {
-        _weekData[_selectedDay]!.add(habitId);
-      }
-    });
-
-    // Debounced Firestore save
-    setState(() => _saving = true);
-    try {
-      final totalPoints = _calculateTotalPoints();
-      await FirebaseFirestore.instance
-          .collection('habits')
-          .doc(uid)
-          .collection('weekly')
-          .doc(_weekKey())
-          .set({
-            'completedDays': _weekData.map((k, v) => MapEntry(k, v.toList())),
-            'totalPoints': totalPoints,
-            'weekStart': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-      await setHabitActions(
-        dayKey(_dateOf(_selectedDay)),
-        _weekData[_selectedDay] ?? {},
-      );
-      final prefs = await SharedPreferences.getInstance();
-      await syncLeaderboard([
-        for (final a in prefs.getStringList('answers_$uid') ?? <String>[])
-          int.parse(a),
-      ]);
-    } catch (e) {
-      debugPrint('Could not save habits: $e');
-    }
-    if (mounted) setState(() => _saving = false);
-  }
-
-  int _calculateTotalPoints() {
-    int total = 0;
-    for (final dayHabits in _weekData.values) {
-      for (final habitId in dayHabits) {
-        final habit = _habits.firstWhere(
-          (h) => h['id'] == habitId,
-          orElse: () => {'points': 0},
-        );
-        total += (habit['points'] as int? ?? 0);
-      }
-    }
-    return total;
-  }
-
-  int get _todayPoints {
-    final todayHabits = _weekData[_selectedDay] ?? {};
-    int total = 0;
-    for (final habitId in todayHabits) {
-      final habit = _habits.firstWhere(
-        (h) => h['id'] == habitId,
-        orElse: () => {'points': 0},
-      );
-      total += (habit['points'] as int? ?? 0);
-    }
-    return total;
-  }
-
-  int get _weeklyCompletionCount {
-    return _weekData.values.expand((s) => s).length;
-  }
-
-  double get _weekProgress {
-    final totalPossible = _days.length * _habits.length;
-    return _weeklyCompletionCount / totalPossible;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = colorNotifier.value;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final todayHabits = _weekData[_selectedDay] ?? {};
-
-    // Group habits by category
-    final categories = <String, List<Map<String, dynamic>>>{};
-    for (final h in _habits) {
-      final cat = h['category'] as String;
-      categories.putIfAbsent(cat, () => []).add(h);
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Weekly Habits'),
-        actions: [
-          if (_saving)
-            const Padding(
-              padding: EdgeInsets.only(right: 16),
-              child: Center(
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Cozy.muted,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(0),
-        children: [
-          // ── Weekly Summary Header ─────────────────────────────────────
-          Container(
-            margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            padding: const EdgeInsets.all(20),
-            decoration: Cozy.solid(accent),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'THIS WEEK',
-                            style: TextStyle(
-                              color: Colors.white60,
-                              fontSize: 10,
-                              letterSpacing: 2,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '$_weeklyCompletionCount habits done',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            '${_calculateTotalPoints()} eco points earned',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      children: [
-                        Text(
-                          '$_todayPoints pts',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        const Text(
-                          'today',
-                          style: TextStyle(color: Colors.white60, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: _weekProgress),
-                    duration: const Duration(milliseconds: 800),
-                    curve: Curves.easeOut,
-                    builder: (_, val, _) => LinearProgressIndicator(
-                      value: val,
-                      minHeight: 8,
-                      backgroundColor: Cozy.darken(accent),
-                      valueColor: const AlwaysStoppedAnimation(Colors.white),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${(_weekProgress * 100).toInt()}% of week complete',
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // ── Day Selector ──────────────────────────────────────────────
-          SizedBox(
-            height: 72,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: _days.length,
-              itemBuilder: (_, i) {
-                final day = _days[i];
-                final isSelected = day == _selectedDay;
-                final isToday = day == _todayAbbrev();
-                final isFuture = _isDayInFuture(day);
-                final dayHabits = _weekData[day] ?? {};
-                final hasActivity = dayHabits.isNotEmpty;
-
-                return GestureDetector(
-                  onTap: isFuture
-                      ? null
-                      : () => setState(() => _selectedDay = day),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    width: 52,
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
-                      color: isSelected ? accent : Cozy.surface(context),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isSelected
-                            ? Cozy.darken(accent, 0.15)
-                            : (isToday ? accent : Cozy.outline(context)),
-                        width: 2,
-                      ),
-                      boxShadow: Cozy.lip(
-                        isSelected
-                            ? Cozy.darken(accent)
-                            : Cozy.outline(context),
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          day,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected
-                                ? Colors.white
-                                : isFuture
-                                ? Cozy.muted
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        if (hasActivity && !isFuture)
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: isSelected ? Colors.white : accent,
-                              shape: BoxShape.circle,
-                            ),
-                          )
-                        else
-                          SizedBox(width: 6, height: 6),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: 8),
-
-          // ── Day label ────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                Text(
-                  _selectedDay == _todayAbbrev()
-                      ? 'Today — $_selectedDay'
-                      : _selectedDay,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Cozy.tint(context, accent, 0.18),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${todayHabits.length} / ${_habits.length} done',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: accent,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                if (_isDayInFuture(_selectedDay)) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    '(future)',
-                    style: TextStyle(fontSize: 11, color: Cozy.muted),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          // ── Habits by Category ────────────────────────────────────────
-          ...categories.entries.map((entry) {
-            final catName = entry.key;
-            final catHabits = entry.value;
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Text(
-                    catName.toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.5,
-                      color: Cozy.muted,
-                    ),
-                  ),
-                ),
-                ...catHabits.map((habit) {
-                  final habitId = habit['id'] as String;
-                  final isChecked = todayHabits.contains(habitId);
-                  final isFuture = _isDayInFuture(_selectedDay);
-
-                  return _HabitTile(
-                    habit: habit,
-                    isChecked: isChecked,
-                    isFuture: isFuture,
-                    accent: accent,
-                    isDark: isDark,
-                    onTap: () => _toggleHabit(habitId),
-                  );
-                }),
-              ],
-            );
-          }),
-
-          const SizedBox(height: 24),
-
-          // ── Weekly Heatmap ────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: const Text(
-              'Weekly Heatmap',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _WeeklyHeatmap(
-            days: _days,
-            weekData: _weekData,
-            habits: _habits,
-            accent: accent,
-            isDark: isDark,
-          ),
-          const SizedBox(height: 32),
-        ],
-      ),
-    );
-  }
-}
-
-class _HabitTile extends StatelessWidget {
-  final Map<String, dynamic> habit;
-  final bool isChecked, isFuture, isDark;
-  final Color accent;
-  final VoidCallback onTap;
-
-  const _HabitTile({
-    required this.habit,
-    required this.isChecked,
-    required this.isFuture,
-    required this.accent,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: isFuture ? null : onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        padding: const EdgeInsets.all(14),
-        decoration: Cozy.box(
-          context,
-          highlight: isChecked ? accent : null,
-          radius: 22,
-        ),
-        child: Row(
-          children: [
-            // Habit icon
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              width: 44,
-              height: 44,
-              decoration: Cozy.dot(
-                Cozy.tint(
-                  context,
-                  accent,
-                  isChecked ? 0.3 : (isFuture ? 0.05 : 0.15),
-                ),
-              ),
-              child: Icon(
-                habit['icon'] as IconData,
-                size: 20,
-                color: isChecked ? accent : (isFuture ? Cozy.muted : accent),
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Label + desc
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    habit['label'] as String,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      color: isFuture ? Cozy.muted : null,
-                      decoration: isChecked && !isFuture
-                          ? TextDecoration.none
-                          : null,
-                    ),
-                  ),
-                  Text(
-                    habit['desc'] as String,
-                    style: TextStyle(fontSize: 12, color: Cozy.muted),
-                  ),
-                ],
-              ),
-            ),
-
-            // Points badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: isChecked
-                    ? Cozy.tint(context, accent, 0.30)
-                    : Cozy.outline(context),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '${actionById(habit['id'] as String)!.change} score',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: isChecked ? accent : Cozy.muted,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-
-            // Checkbox
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isChecked ? accent : Colors.transparent,
-                border: Border.all(
-                  color: isChecked
-                      ? accent
-                      : (isFuture ? Cozy.outline(context) : Cozy.muted),
-                  width: 2,
-                ),
-              ),
-              child: isChecked
-                  ? const Icon(
-                      Icons.check_rounded,
-                      size: 14,
-                      color: Colors.white,
-                    )
-                  : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _WeeklyHeatmap extends StatelessWidget {
-  final List<String> days;
-  final Map<String, Set<String>> weekData;
-  final List<Map<String, dynamic>> habits;
-  final Color accent;
-  final bool isDark;
-
-  const _WeeklyHeatmap({
-    required this.days,
-    required this.weekData,
-    required this.habits,
-    required this.accent,
-    required this.isDark,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: Cozy.box(context, radius: 22),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: days.map((day) {
-              final count = weekData[day]?.length ?? 0;
-              final intensity = count / habits.length;
-
-              return Column(
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 400),
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      color: intensity == 0
-                          ? Cozy.tint(context, accent, 0.12)
-                          : intensity < 0.33
-                          ? Cozy.tint(context, accent, 0.50)
-                          : intensity < 0.66
-                          ? accent
-                          : accent,
-                    ),
-                    child: Center(
-                      child: Text(
-                        count > 0 ? '$count' : '',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: intensity > 0.5 ? Colors.white : accent,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    day,
-                    style: const TextStyle(fontSize: 11, color: Cozy.muted),
-                  ),
-                ],
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Text(
-                'Less ',
-                style: TextStyle(fontSize: 11, color: Cozy.muted),
-              ),
-              ...List.generate(5, (i) {
-                return Container(
-                  width: 14,
-                  height: 14,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(3),
-                    color: Cozy.tint(context, accent, 0.1 + (i * 0.18)),
-                  ),
-                );
-              }),
-              const Text(
-                ' More',
-                style: TextStyle(fontSize: 11, color: Cozy.muted),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }

@@ -1,6 +1,6 @@
 /// What the signed-in user has done, day by day. One Firestore document per day
-/// (`habits/{uid}/logs/{yyyy-mm-dd}`) holds the actions found in the eco log
-/// (`aiActions`) and those ticked on the habits page (`habitActions`).
+/// (`habits/{uid}/logs/{yyyy-mm-dd}`) holds them in `habitActions`. Older
+/// documents may also have `aiActions`, which are read too.
 library;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -37,29 +37,20 @@ Future<void> loadActivity() async {
   }
 }
 
-/// Adds what the eco log found. Logging the same action twice changes nothing.
-Future<void> addLogActions(
-  String day,
-  Set<String> ids,
-  Map<String, Object?> details,
-) async {
+/// Replaces what was done on [day]. The screen updates before the write ends.
+Future<void> setDayActions(String day, Set<String> ids) async {
   final uid = FirebaseAuth.instance.currentUser?.uid;
   if (uid == null) return;
-  await _logs(uid).doc(day).set({
-    ...details,
-    'aiActions': FieldValue.arrayUnion(ids.toList()),
-    'timestamp': FieldValue.serverTimestamp(),
-  }, SetOptions(merge: true));
-  await loadActivity();
-}
-
-/// Replaces the habits ticked for [day].
-Future<void> setHabitActions(String day, Set<String> ids) async {
-  final uid = FirebaseAuth.instance.currentUser?.uid;
-  if (uid == null) return;
-  await _logs(uid).doc(day).set({
-    'habitActions': ids.toList(),
-    'timestamp': FieldValue.serverTimestamp(),
-  }, SetOptions(merge: true));
-  await loadActivity();
+  final before = activity.value;
+  activity.value = {...before, day: ids}..removeWhere((_, v) => v.isEmpty);
+  try {
+    await _logs(uid).doc(day).set({
+      'habitActions': ids.toList(),
+      'aiActions': <String>[],
+      'timestamp': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  } catch (e) {
+    activity.value = before;
+    rethrow;
+  }
 }
