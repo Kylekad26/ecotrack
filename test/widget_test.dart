@@ -12,6 +12,7 @@ void main() {
 
   test('carbon score stays within 0-100', () {
     expect(computePercentage([]), 0);
-    expect(computePercentage(List.filled(12, 3)), inInclusiveRange(0, 100));
+    // The worst answer to all 15 questions
+    expect(computePercentage(List.filled(15, 3)), 100);
   });
 }

@@ -1242,12 +1242,14 @@ int computeTotalPoints(List<int> answerIndices) {
   return total;
 }
 
+/// The most points the quiz can give: the sum of each question's highest.
+const maxQuizPoints = 1075;
+
 int computePercentage(List<int> answerIndices) =>
     percentageForPoints(computeTotalPoints(answerIndices));
 
 int percentageForPoints(int total) {
-  const maxPoints = 1200;
-  return ((total / maxPoints) * 100).clamp(0, 100).toInt();
+  return ((total / maxQuizPoints) * 100).clamp(0, 100).toInt();
 }
 
 String buildQuizSummary(List<int> answers) {
@@ -1258,7 +1260,7 @@ String buildQuizSummary(List<int> answers) {
   final totalPts = computeTotalPoints(answers);
   buffer.writeln('QUIZ RESULTS SUMMARY:');
   buffer.writeln(
-    'Total carbon score: $totalPts / 1200 points ($pct%) — lower is more eco-friendly.',
+    'Total carbon score: $totalPts / $maxQuizPoints points ($pct%) — lower is more eco-friendly.',
   );
   buffer.writeln('');
   buffer.writeln('Detailed answers:');
@@ -1381,7 +1383,7 @@ class _ResultScreenState extends State<ResultScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$totalPoints / 1200 pts',
+                  '$totalPoints / $maxQuizPoints pts',
                   style: const TextStyle(color: Colors.grey, fontSize: 14),
                 ),
                 const SizedBox(height: 12),
