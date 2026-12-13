@@ -1,0 +1,128 @@
+# EcoTrack (`carbon_app`)
+
+A Flutter app that estimates your carbon footprint with a short quiz, then helps you lower it.
+
+- Email and password sign-in (Firebase Auth)
+- Carbon quiz, score, dashboard and eco avatar
+- Daily activity log scored by Google Gemini, and a chat assistant
+- Weekly habit tracker and a regional leaderboard (Cloud Firestore)
+- Light and dark themes
+
+**Platform: Android only.** There is no Firebase setup for web or iOS, and the
+Firebase Auth plugin does not support Linux desktop.
+
+## Quick start
+
+### 1. Install the tools
+
+| Tool | Version used here |
+|---|---|
+| [Flutter](https://docs.flutter.dev/get-started/install) | 3.41.4 (Dart 3.11.1) |
+| JDK | 17 |
+| Android SDK | Platform 36, Build-Tools 36.0.0, platform-tools |
+
+Run `flutter doctor --android-licenses`, then `flutter doctor`. The Flutter and
+Android toolchain lines should pass. The first build downloads the NDK and other
+packages, so it needs a network connection and several GB of disk space.
+
+### 2. Get the code
+
+```bash
+git clone https://github.com/Kylekad26/carbon_app.git
+```
+```bash
+cd carbon_app
+```
+```bash
+flutter pub get
+```
+
+### 3. Set up Firebase (required: the build fails without it)
+
+1. Create a project in the [Firebase console](https://console.firebase.google.com/).
+2. Add an **Android app** with the package name `com.example.carbon_app`.
+3. Download `google-services.json` into `android/app/`.
+4. Under **Authentication**, enable **Email/Password**.
+5. Create a **Cloud Firestore** database and publish the rules in [firestore.rules](firestore.rules).
+6. For the leaderboard's region filter, add a composite index on collection
+   `leaderboard`: `region` ascending, `carbonScore` ascending.
+
+If you already have the team's `google-services.json`, copy it in and skip the rest.
+
+### 4. Add a Gemini key (optional)
+
+The chat assistant and the daily log need a key from
+[Google AI Studio](https://aistudio.google.com/apikey). The rest of the app works without one.
+
+```bash
+cp env.example.json env.json
+```
+
+Paste your key into `env.json`. Git ignores this file.
+
+### 5. Run on an Android phone
+
+1. On the phone, enable **Developer options** (tap *Build number* seven times), then **USB debugging**.
+2. Connect it with a data cable and accept the *Allow USB debugging* prompt.
+3. Check that it is listed:
+
+```bash
+flutter devices
+```
+
+4. Run the app:
+
+```bash
+flutter run --dart-define-from-file=env.json
+```
+
+Without `env.json`, run `flutter run`.
+
+## Development
+
+```bash
+flutter analyze
+```
+```bash
+flutter test
+```
+```bash
+flutter build apk --debug --dart-define-from-file=env.json
+```
+
+### Layout
+
+| Path | Contents |
+|---|---|
+| `lib/main.dart` | All screens and logic |
+| `lib/widgets/glass_card.dart` | Shared card widget |
+| `assets/images/` | Images |
+| `test/widget_test.dart` | Sign-in screen and score tests |
+
+### Firestore data
+
+| Path | Contents |
+|---|---|
+| `leaderboard/{uid}` | display name (the part of the email before `@`), score, avatar level, rank, region |
+| `habits/{uid}/logs/{yyyy-mm-dd}` | daily activity log and AI score |
+| `habits/{uid}/weekly/{yyyy-Www}` | weekly habit ticks |
+
+Quiz answers are stored on the phone only.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `File google-services.json is missing` | Do step 3. |
+| Phone not listed | Use a data cable, not a charge-only one; enable USB debugging. |
+| `no permissions` in `adb devices` (Linux) | Install the `android-sdk-platform-tools-common` package and reconnect. |
+| Sign-up fails | Enable Email/Password in Firebase Authentication. |
+| AI assistant says it is not set up | Add `env.json` and run with `--dart-define-from-file=env.json`. |
+
+## Known limitations
+
+- A key passed with `--dart-define` is still inside the built APK. Before
+  releasing the app, move Gemini calls to a server.
+- Release builds are signed with the debug key.
+- `flutter analyze` reports deprecation notices, which do not stop the build.
+- Logging out or choosing *Retake Quiz* deletes the saved quiz answers on that phone.

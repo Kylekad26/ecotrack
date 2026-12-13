@@ -1,0 +1,15 @@
+// Suggested rules for EcoTrack. Not deployed or tested from this repo.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Everyone signed in can read the leaderboard; you can only write your own row.
+    match /leaderboard/{uid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Habit logs are private to their owner.
+    match /habits/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
