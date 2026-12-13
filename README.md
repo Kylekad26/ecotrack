@@ -14,9 +14,18 @@ Firebase Auth plugin does not support Linux desktop.
 
 ## Screenshots
 
-| Log in | Create account |
-|---|---|
-| <img src="docs/images/log_in.jpg" width="320" alt="Log in screen"> | <img src="docs/images/sign_up.jpg" width="320" alt="Create account screen"> |
+<table>
+<tr><th>Log in</th><th>Create account</th><th>Quiz</th></tr>
+<tr><td><img src="docs/images/log_in.jpg" width="260" alt="Log in"></td><td><img src="docs/images/sign_up.jpg" width="260" alt="Create account"></td><td><img src="docs/images/quiz.jpg" width="260" alt="Quiz"></td></tr>
+<tr><th>Carbon score</th><th>Home</th><th>Menu</th></tr>
+<tr><td><img src="docs/images/score.jpg" width="260" alt="Carbon score"></td><td><img src="docs/images/home.jpg" width="260" alt="Home"></td><td><img src="docs/images/menu.jpg" width="260" alt="Menu"></td></tr>
+<tr><th>Carbon dashboard</th><th>Action plan</th><th>Eco avatar</th></tr>
+<tr><td><img src="docs/images/carbon_dashboard.jpg" width="260" alt="Carbon dashboard"></td><td><img src="docs/images/action_plan.jpg" width="260" alt="Action plan"></td><td><img src="docs/images/eco_avatar.jpg" width="260" alt="Eco avatar"></td></tr>
+<tr><th>Profile</th><th>Leaderboard (names hidden)</th><th>Daily eco log</th></tr>
+<tr><td><img src="docs/images/profile.jpg" width="260" alt="Profile"></td><td><img src="docs/images/leaderboard.jpg" width="260" alt="Leaderboard (names hidden)"></td><td><img src="docs/images/daily_log.jpg" width="260" alt="Daily eco log"></td></tr>
+<tr><th>Weekly habits</th><th>AI chat</th></tr>
+<tr><td><img src="docs/images/weekly_habits.jpg" width="260" alt="Weekly habits"></td><td><img src="docs/images/chat.jpg" width="260" alt="AI chat"></td></tr>
+</table>
 
 ## Download
 
