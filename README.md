@@ -14,7 +14,7 @@ Firebase Auth plugin does not support Linux desktop.
 
 ## Download
 
-The [latest release](https://github.com/Kylekad26/ecotrack/releases/latest) has an
+The [latest release](https://github.com/harshkadlak/ecotrack/releases/latest) has an
 Android APK. It is signed with a debug key, so it is for testing only, and it is
 built without a Gemini key, so the chat assistant and daily log scoring are off.
 Uninstall any copy signed by a different computer first (this erases its data on
@@ -37,7 +37,7 @@ packages, so it needs a network connection and several GB of disk space.
 ### 2. Get the code
 
 ```bash
-git clone https://github.com/Kylekad26/ecotrack.git
+git clone https://github.com/harshkadlak/ecotrack.git
 ```
 ```bash
 cd ecotrack
