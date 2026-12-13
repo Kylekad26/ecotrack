@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:carbon_app/challenges.dart';
-import 'package:carbon_app/public_name.dart';
+import 'package:carbon_app/track/challenges.dart';
+import 'package:carbon_app/menu/leaderboard_page.dart';
 
 void main() {
   final monday = DateTime(2024, 1, 1);

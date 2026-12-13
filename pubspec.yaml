@@ -39,11 +39,11 @@ dependencies:
   firebase_auth: ^5.0.0
   cloud_firestore: ^5.0.0
   shared_preferences: ^2.5.4
-  flutter_launcher_icons: ^0.14.4
   url_launcher: ^6.3.2
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -92,7 +92,7 @@ flutter:
   # the material Icons class.
 flutter_launcher_icons:
   android: true
-  ios: true
+  ios: false
   image_path: "assets/images/app_icon.png"
   adaptive_icon_background: "#A9D9B4"
   adaptive_icon_foreground: "assets/images/app_icon_foreground.png"

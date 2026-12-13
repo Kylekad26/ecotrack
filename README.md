@@ -38,7 +38,7 @@ The score runs from 0 to 100, and **lower is better**.
 
 These weights are estimates made for this app, not a scientific measurement. The quiz questions
 were also written for this app. Further reading for each topic is in
-[lib/sources.dart](lib/sources.dart) and in the app under *Sources & scoring*.
+[lib/menu/info_pages.dart](lib/menu/info_pages.dart) and in the app under *Sources & scoring*.
 
 **Platform: Android only.** There is no Firebase setup for web or iOS, and the
 Firebase Auth plugin does not support Linux desktop.
@@ -155,19 +155,16 @@ flutter build apk --debug --dart-define-from-file=env.json
 
 | Path | Contents |
 |---|---|
-| `lib/main.dart` | The other screens |
-| `lib/score.dart` | The score formula and the list of actions |
-| `lib/activity.dart` | Each day's actions in Firestore |
-| `lib/prompts.dart` | Instructions sent to Gemini |
-| `lib/gemini.dart` | Gemini calls, model fallback and search links |
-| `lib/sources.dart` | Further reading for each quiz topic |
-| `lib/profile_location.dart` | Country and city |
-| `lib/widgets/cozy.dart` | Theme and shared widgets |
-| `lib/screens/shell.dart` | The tabs and the sidebar |
-| `lib/screens/track_page.dart` | Daily tracking |
-| `lib/screens/action_plan_page.dart` | Action plan |
-| `lib/about_you.dart` | Optional questions about the user |
-| `lib/log_history.dart` | Weekly chart and streak |
+| `lib/main.dart` | Start-up and the sign-in gate |
+| `lib/common/` | Theme, shared widgets, score, saved actions, location and Gemini calls |
+| `lib/auth/` | Sign in and start screen |
+| `lib/quiz/` | Questions, quiz and result |
+| `lib/shell/` | Tabs and sidebar |
+| `lib/tips/` | Guides |
+| `lib/track/` | Daily tracking and weekly challenge |
+| `lib/progress/` | Charts |
+| `lib/chat/` | Assistant |
+| `lib/menu/` | Pages opened from the sidebar: profile, leaderboard, settings and so on |
 | `assets/` | Images and fonts (Fredoka and Nunito, [OFL](assets/fonts/OFL.txt)) |
 | `test/` | Score, chart, action plan and sign-in tests |
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:carbon_app/main.dart';
+import 'package:carbon_app/auth/auth_page.dart';
+import 'package:carbon_app/quiz/questions.dart';
 
 // These tests avoid Firebase, which is not available in unit tests.
 void main() {

@@ -1,7 +1,7 @@
+import 'package:carbon_app/quiz/questions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:carbon_app/main.dart';
-import 'package:carbon_app/screens/action_plan_page.dart';
+import 'package:carbon_app/menu/action_plan_page.dart';
 
 const questions = [
   Question(

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:carbon_app/widgets/tab_bar.dart';
+import 'package:carbon_app/common/navigation.dart';
 
 void main() {
   testWidgets('tapping a tab reports it and marks the selected one', (

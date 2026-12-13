@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:carbon_app/score.dart';
+import 'package:carbon_app/common/score.dart';
 
 void main() {
   final today = DateTime(2026, 3, 2);

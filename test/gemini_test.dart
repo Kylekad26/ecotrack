@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:carbon_app/gemini.dart';
+import 'package:carbon_app/common/ai.dart';
 
 void main() {
   test('links come from search results, https only and once each', () {
