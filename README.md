@@ -12,6 +12,12 @@ A Flutter app that estimates your carbon footprint with a short quiz, then helps
 **Platform: Android only.** There is no Firebase setup for web or iOS, and the
 Firebase Auth plugin does not support Linux desktop.
 
+## Screenshots
+
+| Log in | Create account |
+|---|---|
+| <img src="docs/images/log_in.jpg" width="320" alt="Log in screen"> | <img src="docs/images/sign_up.jpg" width="320" alt="Create account screen"> |
+
 ## Download
 
 The [latest release](https://github.com/harshkadlak/ecotrack/releases/latest) has an
