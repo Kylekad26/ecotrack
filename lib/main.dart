@@ -7,6 +7,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'widgets/glass_card.dart';
+import 'screens/action_plan_page.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 // ─── Theme Controllers ────────────────────────────────────────────────────────
@@ -1241,9 +1242,11 @@ int computeTotalPoints(List<int> answerIndices) {
   return total;
 }
 
-int computePercentage(List<int> answerIndices) {
+int computePercentage(List<int> answerIndices) =>
+    percentageForPoints(computeTotalPoints(answerIndices));
+
+int percentageForPoints(int total) {
   const maxPoints = 1200;
-  final total = computeTotalPoints(answerIndices);
   return ((total / maxPoints) * 100).clamp(0, 100).toInt();
 }
 
@@ -1649,6 +1652,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
               },
             ),
 
+            ListTile(
+              leading: const Icon(Icons.checklist_rounded),
+              title: const Text('My Action Plan'),
+              subtitle: const Text(
+                'Your biggest wins',
+                style: TextStyle(fontSize: 11),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ActionPlanPage(
+                      questions: _QuizScreenState.questions,
+                      answers: widget.answers,
+                    ),
+                  ),
+                );
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.emoji_nature_rounded),
               title: const Text('My Eco Avatar'),

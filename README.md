@@ -4,6 +4,7 @@ A Flutter app that estimates your carbon footprint with a short quiz, then helps
 
 - Email and password sign-in (Firebase Auth)
 - Carbon quiz, score, dashboard and eco avatar
+- Action plan: the three changes that would lower your score most
 - Daily activity log scored by Google Gemini, and a chat assistant
 - Weekly habit tracker and a regional leaderboard (Cloud Firestore)
 - Light and dark themes
@@ -95,9 +96,11 @@ flutter build apk --debug --dart-define-from-file=env.json
 | Path | Contents |
 |---|---|
 | `lib/main.dart` | All screens and logic |
+| `lib/screens/action_plan_page.dart` | Action plan screen and its ranking logic |
 | `lib/widgets/glass_card.dart` | Shared card widget |
 | `assets/images/` | Images |
 | `test/widget_test.dart` | Sign-in screen and score tests |
+| `test/action_plan_test.dart` | Action plan tests |
 
 ### Firestore data
 
