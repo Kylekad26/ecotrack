@@ -4,7 +4,11 @@ import 'package:carbon_app/main.dart';
 import 'package:carbon_app/screens/action_plan_page.dart';
 
 const questions = [
-  Question(text: 'Travel', options: ['walk', 'bus', 'car'], points: [5, 20, 70]),
+  Question(
+    text: 'Travel',
+    options: ['walk', 'bus', 'car'],
+    points: [5, 20, 70],
+  ),
   Question(text: 'Food', options: ['plants', 'mixed'], points: [10, 40]),
   Question(text: 'Lights', options: ['off', 'on'], points: [5, 15]),
 ];

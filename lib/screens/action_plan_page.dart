@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../main.dart';
+import '../widgets/cozy.dart';
 
 /// One realistic change: move a quiz answer one option greener.
 class ActionStep {
@@ -74,19 +75,38 @@ class ActionPlanPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           for (final (i, step) in steps.indexed)
-            Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: ListTile(
-                leading: CircleAvatar(child: Text('${i + 1}')),
-                title: Text(step.question),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Now: ${step.current}\n'
-                    'Try: ${step.target}\n'
-                    'Saves ${step.pointsSaved} points',
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(16),
+              decoration: Cozy.box(context),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CozyBubble(
+                    const [
+                      Icons.looks_one_rounded,
+                      Icons.looks_two_rounded,
+                      Icons.looks_3_rounded,
+                    ][i % 3],
+                    i,
                   ),
-                ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(step.question, style: textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Now: ${step.current}\n'
+                          'Try: ${step.target}\n'
+                          'Saves ${step.pointsSaved} points',
+                          style: const TextStyle(color: Cozy.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
         ],

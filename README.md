@@ -5,9 +5,32 @@ A Flutter app that estimates your carbon footprint with a short quiz, then helps
 - Email and password sign-in (Firebase Auth)
 - Carbon quiz, score, dashboard and eco avatar
 - Action plan: the three changes that would lower your score most
-- Daily activity log scored by Google Gemini, and a chat assistant
-- Weekly habit tracker and a regional leaderboard (Cloud Firestore)
-- Light and dark themes
+- Daily eco log, read by Google Gemini, and a chat assistant that knows your country and city
+- Weekly habit tracker and a leaderboard for the world or your country (Cloud Firestore)
+- Three colour themes, light and dark
+
+## How the score works
+
+The score runs from 0 to 100, and **lower is better**.
+
+- **Quiz score.** 0 if every answer is the greenest one, 100 if every answer is the worst one.
+- **Last 7 days.** Each green action takes points off and each high-carbon action adds points.
+  An action counts once a day, a day moves the score by at most 5, and the week by at most 15.
+- **Where actions come from.** The eco log and the Weekly Habits page. Gemini only reports which
+  actions a note mentions; the app does the arithmetic.
+
+| Change | Actions |
+|---|---|
+| -2 | Walked or cycled, public transport, skipped or limited AC and heating |
+| -1 | Plant-based meal, lights off, short shower, reusable bag or bottle, sorted waste, cooked instead of ordering, skipped a purchase |
+| +1 | Food delivery, wasted food or single-use items, unneeded purchase |
+| +2 | Meat-heavy meal, hours of AC or heating |
+| +3 | Drove alone |
+| +5 | Took a flight |
+
+These weights are estimates made for this app, not a scientific measurement. The quiz questions
+were also written for this app. Further reading for each topic is in
+[lib/sources.dart](lib/sources.dart) and in the app under *Sources & scoring*.
 
 **Platform: Android only.** There is no Firebase setup for web or iOS, and the
 Firebase Auth plugin does not support Linux desktop.
@@ -62,7 +85,7 @@ flutter pub get
 3. Download `google-services.json` into `android/app/`.
 4. Under **Authentication**, enable **Email/Password**.
 5. Create a **Cloud Firestore** database and publish the rules in [firestore.rules](firestore.rules).
-6. For the leaderboard's region filter, add a composite index on collection
+6. For the leaderboard's country filter, add a composite index on collection
    `leaderboard`: `region` ascending, `carbonScore` ascending.
 
 If you already have the team's `google-services.json`, copy it in and skip the rest.
@@ -112,27 +135,28 @@ flutter build apk --debug --dart-define-from-file=env.json
 
 | Path | Contents |
 |---|---|
-| `lib/main.dart` | All screens and logic |
-| `lib/screens/action_plan_page.dart` | Action plan screen and its ranking logic |
-| `lib/log_history.dart` | Weekly chart and streak calculations |
-| `lib/widgets/glass_card.dart` | Shared card widget |
-| `assets/images/` | Images |
-| `test/widget_test.dart` | Sign-in screen and score tests |
-| `test/action_plan_test.dart` | Action plan tests |
-| `test/log_history_test.dart` | Chart and streak tests |
+| `lib/main.dart` | Screens |
+| `lib/score.dart` | The score formula and the list of actions |
+| `lib/activity.dart` | Each day's actions in Firestore |
+| `lib/prompts.dart` | Instructions sent to Gemini |
+| `lib/sources.dart` | Further reading for each quiz topic |
+| `lib/profile_location.dart` | Country and city |
+| `lib/widgets/cozy.dart` | Theme and shared widgets |
+| `lib/screens/action_plan_page.dart` | Action plan |
+| `lib/log_history.dart` | Weekly chart and streak |
+| `assets/` | Images and fonts (Fredoka and Nunito, [OFL](assets/fonts/OFL.txt)) |
+| `test/` | Score, chart, action plan and sign-in tests |
 
 ### Firestore data
 
 | Path | Contents |
 |---|---|
 | `leaderboard/{uid}` | display name (the part of the email before `@`), score, avatar level, rank, region |
-| `habits/{uid}/logs/{yyyy-mm-dd}` | daily activity log and AI score |
-| `habits/{uid}/weekly/{yyyy-Www}` | weekly habit ticks |
+| `habits/{uid}/logs/{yyyy-mm-dd}` | that day's note and actions |
+| `habits/{uid}/weekly/week-{monday}` | weekly habit ticks |
 
-Quiz answers are stored on the phone only.
-
-The weekly chart and the streak come from the daily logs. A day without a log
-keeps the previous score on the chart, and days before the first log are empty.
+Quiz answers, country and city are stored on the phone. The country is also saved with your
+leaderboard entry, and the location is sent to Gemini when you chat.
 
 ## Troubleshooting
 
@@ -149,5 +173,4 @@ keeps the previous score on the chart, and days before the first log are empty.
 - A key passed with `--dart-define` is still inside the built APK. Before
   releasing the app, move Gemini calls to a server.
 - Release builds are signed with the debug key.
-- `flutter analyze` reports deprecation notices, which do not stop the build.
 - Logging out or choosing *Retake Quiz* deletes the saved quiz answers on that phone.
