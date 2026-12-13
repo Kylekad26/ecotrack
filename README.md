@@ -97,10 +97,12 @@ flutter build apk --debug --dart-define-from-file=env.json
 |---|---|
 | `lib/main.dart` | All screens and logic |
 | `lib/screens/action_plan_page.dart` | Action plan screen and its ranking logic |
+| `lib/log_history.dart` | Weekly chart and streak calculations |
 | `lib/widgets/glass_card.dart` | Shared card widget |
 | `assets/images/` | Images |
 | `test/widget_test.dart` | Sign-in screen and score tests |
 | `test/action_plan_test.dart` | Action plan tests |
+| `test/log_history_test.dart` | Chart and streak tests |
 
 ### Firestore data
 
@@ -111,6 +113,9 @@ flutter build apk --debug --dart-define-from-file=env.json
 | `habits/{uid}/weekly/{yyyy-Www}` | weekly habit ticks |
 
 Quiz answers are stored on the phone only.
+
+The weekly chart and the streak come from the daily logs. A day without a log
+keeps the previous score on the chart, and days before the first log are empty.
 
 ## Troubleshooting
 

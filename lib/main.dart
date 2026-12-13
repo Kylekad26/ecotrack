@@ -8,6 +8,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'widgets/glass_card.dart';
 import 'screens/action_plan_page.dart';
+import 'log_history.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 // ─── Theme Controllers ────────────────────────────────────────────────────────
@@ -1527,11 +1528,38 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   int _tabIdx = 0;
 
-  List<double> get _weeklyScores {
-    final current = widget.answers.isEmpty
+  /// Daily log scores by day. Empty if signed out or the read fails.
+  Future<Map<String, int>> _loadLogScores() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return {};
+    try {
+      final logs = await FirebaseFirestore.instance
+          .collection('habits')
+          .doc(uid)
+          .collection('logs')
+          .orderBy('timestamp', descending: true)
+          .limit(366)
+          .get();
+      return {
+        for (final doc in logs.docs)
+          if (doc.data()['newScore'] is num)
+            doc.id: (doc.data()['newScore'] as num).toInt(),
+      };
+    } catch (e) {
+      debugPrint('Could not load daily logs: $e');
+      return {};
+    }
+  }
+
+  /// The quiz score, as adjusted by the daily log since the last quiz.
+  Future<double> _loadCurrentScore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final adjusted = prefs.getInt('dynamicScore_$uid');
+    if (adjusted != null) return adjusted.toDouble();
+    return widget.answers.isEmpty
         ? 50.0
         : computePercentage(widget.answers).toDouble();
-    return [62, 55, 48, 70, 45, 52, current];
   }
 
   int get _ecoPoints {
@@ -1539,8 +1567,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final pct = computePercentage(widget.answers);
     return ((100 - pct) * 12).clamp(0, 1200);
   }
-
-  int get _streak => 5;
 
   @override
   Widget build(BuildContext context) {
@@ -1640,13 +1666,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 'Weekly progress chart',
                 style: TextStyle(fontSize: 11),
               ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
+              onTap: () async {
+                final navigator = Navigator.of(context);
+                navigator.pop();
+                final scores = await _loadLogScores();
+                final current = await _loadCurrentScore();
+                final today = DateTime.now();
+                navigator.push(
                   MaterialPageRoute(
                     builder: (_) => CarbonDashboardPage(
-                      weeklyScores: _weeklyScores,
+                      weeklyScores: weekScores(scores, current, today),
+                      days: weekLabels(today),
                       answers: widget.answers,
                     ),
                   ),
@@ -1703,14 +1733,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 'Points, streak & stats',
                 style: TextStyle(fontSize: 11),
               ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
+              onTap: () async {
+                final navigator = Navigator.of(context);
+                navigator.pop();
+                final scores = await _loadLogScores();
+                navigator.push(
                   MaterialPageRoute(
                     builder: (_) => ProfilePage(
                       ecoPoints: _ecoPoints,
-                      streak: _streak,
+                      streak: currentStreak(
+                        scores.keys.toSet(),
+                        DateTime.now(),
+                      ),
                       score: widget.answers.isEmpty
                           ? 0
                           : computePercentage(widget.answers),
@@ -1806,20 +1840,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
 // ─── Carbon Dashboard Page ────────────────────────────────────────────────────
 class CarbonDashboardPage extends StatelessWidget {
-  final List<double> weeklyScores;
+  final List<double?> weeklyScores;
+  final List<String> days;
   final List<int> answers;
   const CarbonDashboardPage({
     super.key,
     required this.weeklyScores,
+    required this.days,
     required this.answers,
   });
-  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
   Widget build(BuildContext context) {
     final accent = colorNotifier.value;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final current = weeklyScores.last.toInt();
+    final current = weeklyScores.last!.toInt();
+    final known = weeklyScores.nonNulls.toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Carbon Dashboard')),
@@ -1886,7 +1922,7 @@ class CarbonDashboardPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Weekly avg: ${(weeklyScores.reduce((a, b) => a + b) / 7).toInt()}%',
+                        'Weekly avg: ${(known.reduce((a, b) => a + b) / known.length).toInt()}%',
                         style: const TextStyle(
                           color: Colors.white60,
                           fontSize: 12,
@@ -1970,11 +2006,11 @@ class CarbonDashboardPage extends StatelessWidget {
                       showTitles: true,
                       getTitlesWidget: (val, _) {
                         final i = val.toInt();
-                        if (i < 0 || i >= _days.length) return const SizedBox();
+                        if (i < 0 || i >= days.length) return const SizedBox();
                         return Padding(
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
-                            _days[i],
+                            days[i],
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: i == 6
@@ -1996,7 +2032,7 @@ class CarbonDashboardPage extends StatelessWidget {
                     x: i,
                     barRods: [
                       BarChartRodData(
-                        toY: weeklyScores[i],
+                        toY: weeklyScores[i] ?? 0,
                         width: 18,
                         borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(8),
@@ -2009,7 +2045,9 @@ class CarbonDashboardPage extends StatelessWidget {
                 barTouchData: BarTouchData(
                   touchTooltipData: BarTouchTooltipData(
                     getTooltipColor: (_) => accent.withOpacity(0.9),
-                    getTooltipItem: (group, _, rod, _) => BarTooltipItem(
+                    getTooltipItem: (group, _, rod, _) => weeklyScores[group.x] == null
+                      ? null
+                      : BarTooltipItem(
                       '${rod.toY.toInt()}%\n${rod.toY <= 40
                           ? "🌿 Great"
                           : rod.toY <= 65
@@ -2609,7 +2647,7 @@ class ProfilePage extends StatelessWidget {
           _AchievementTile(
             icon: Icons.local_fire_department_rounded,
             title: '5-Day Streak',
-            desc: 'Logged in 5 days in a row',
+            desc: 'Made a daily eco log 5 days in a row',
             unlocked: streak >= 5,
             accent: accent,
             isDark: isDark,
